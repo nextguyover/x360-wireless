@@ -1,0 +1,24 @@
+# Builds
+build*/
+firmware/sdkconfig
+firmware/sdkconfig.old
+firmware/managed_components/
+firmware/dependencies.lock
+*.bin
+*.elf
+__pycache__/
+# Private: logs and recordings may identify a controller
+gamepad.json
+*.jsonl
+*.npz
+*.npy
+logs/
+captures/
+# Systems and editors
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+.DS_Store
+
+docs/images/*.py

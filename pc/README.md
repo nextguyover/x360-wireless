@@ -1,0 +1,75 @@
+# Gamepad Bridge
+
+> [!WARNING]
+> The ESP32 **transmits** while `gamepad.py` or `viewer.py` is running. Read [Before you transmit](../firmware/README.md#before-you-transmit).
+
+![Gamepad Bridge with a connected controller](../docs/images/gamepad.png)
+
+## Set up
+
+Gamepad Bridge presents the wireless controller to games as a wired Xbox 360 controller, with vibration. It requires Windows 10 or 11.
+
+1. Install [Python](https://www.python.org/downloads/) 3.10 or later, and then, in this folder:
+   ```
+   python -m pip install -r requirements.txt
+   ```
+2. Install the driver [ViGEmBus 1.22.0](https://github.com/nefarius/ViGEmBus/releases/tag/v1.22.0). It is no longer maintained, but it remains functional and is signed.
+3. [Flash the ESP32](../firmware/README.md#flash) and connect it to the PC.
+4. Double-click **Start gamepad.cmd**. Gamepad Bridge finds the ESP32 automatically.
+
+### Connect a controller
+
+**Pair**, for any controller:
+
+1. Click **Pair**.
+2. Switch the controller on and hold its Sync button until its lights spin.
+3. The ESP32 remembers it. From then on, pressing Guide is enough to connect.
+
+This replaces the controller's pairing with its Xbox. To use it there again, pair it with the Xbox.
+
+**Add controller**, for one that should stay paired with its Xbox:
+
+1. Disconnect the Xbox from power, so that it does not answer first.
+2. Click **Add controller**, and switch the controller on with Guide, near the ESP32.
+
+After that, the controller connects to whichever of the two is on and answers first.
+
+> [!NOTE]
+> Tested with one controller so far. Please report your results.
+
+| Button | Effect |
+|---|---|
+| Add controller | See above |
+| Pair | Opens pairing for 20 s, see above |
+| Vibrate | Both motors for half a second |
+| Controller off | Switches the controller off |
+| Clear paired | The ESP32 forgets all controllers |
+| Stop | Radio off |
+
+The ESP32 remembers eight controllers. One can be connected at a time.
+
+## Viewer
+
+The viewer displays the controller's inputs in real time. It does not require a driver.
+
+![The viewer with a connected controller](../docs/images/viewer.png)
+
+```
+python viewer.py
+```
+
+## What is stored
+
+The serial port last used, in `%LOCALAPPDATA%\x360-wireless\`. Nothing leaves the PC. `gamepad.py --log FOLDER` writes a log of every run, without the controller's identifier. The ESP32 itself does store the identifiers of its controllers.
+
+## Tests
+
+From the top of the repository. They use a simulated ESP32 and transmit nothing. The first two open windows and need Windows.
+
+```
+python tests/test_gamepad.py
+python tests/test_viewer.py
+python tests/test_link.py
+```
+
+`python tests/check_virtual_pad.py` checks the real driver. It briefly connects a virtual controller, so do not run it during a game.

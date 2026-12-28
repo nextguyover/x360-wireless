@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 372" role="img" aria-labelledby="t d" font-family="'Segoe UI','Helvetica Neue',Arial,sans-serif">
+<title id="t">One 8 ms slot</title><desc id="d">Packet A starts at 0, packet B at 2736 microseconds, the controller answers at 3561 microseconds, and the next slot begins at 8000 microseconds.</desc>
+<defs><marker id="m6fedbb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#6fedbb"/></marker><marker id="mffcc77" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#ffcc77"/></marker><marker id="m7fbaff" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#7fbaff"/></marker><marker id="ma4bac9" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#a4bac9"/></marker><marker id="mff8f8a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#ff8f8a"/></marker></defs>
+<rect width="1200" height="372" rx="14" fill="#0d151c"/>
+<text x="40" y="42" font-size="22" fill="#eff7fa" text-anchor="start" font-weight="700" >One slot: 8 ms</text>
+<text x="40" y="67" font-size="15" fill="#a4bac9" text-anchor="start" font-weight="400" >The console sends twice, on two channels. The controller replies once, on the channel of the next A.</text>
+<line x1="47.7273" y1="240" x2="1130.18" y2="240" stroke="#34505f" stroke-width="2"/>
+<rect x="60" y="140" width="47.0045" height="100" rx="4" fill="#6fedbb" stroke="#6fedbb" />
+<text x="83.5023" y="112" font-size="17" fill="#6fedbb" text-anchor="middle" font-weight="700" >A</text>
+<text x="83.5023" y="130" font-size="13" fill="#a4bac9" text-anchor="middle" font-weight="400" >channel a</text>
+<rect x="395.782" y="140" width="44.0591" height="100" rx="4" fill="#6fedbb" stroke="#6fedbb" />
+<text x="403.873" y="112" font-size="17" fill="#6fedbb" text-anchor="middle" font-weight="700" >B</text>
+<text x="403.873" y="130" font-size="13" fill="#a4bac9" text-anchor="middle" font-weight="400" >channel a + 20</text>
+<rect x="497.032" y="140" width="31.4182" height="100" rx="4" fill="#ffcc77" stroke="#ffcc77" />
+<text x="570.741" y="112" font-size="17" fill="#ffcc77" text-anchor="middle" font-weight="700" >C</text>
+<text x="570.741" y="130" font-size="13" fill="#a4bac9" text-anchor="middle" font-weight="400" >channel of the next a</text>
+<rect x="1041.82" y="140" width="47.0045" height="100" rx="4" fill="#6fedbb" stroke="#6fedbb" />
+<text x="1065.32" y="112" font-size="17" fill="#6fedbb" text-anchor="middle" font-weight="700" >A</text>
+<text x="1065.32" y="130" font-size="13" fill="#a4bac9" text-anchor="middle" font-weight="400" >next channel</text>
+<line x1="60" y1="240" x2="60" y2="252" stroke="#a4bac9" stroke-width="1.5"/>
+<line x1="395.782" y1="240" x2="395.782" y2="252" stroke="#a4bac9" stroke-width="1.5"/>
+<line x1="497.032" y1="240" x2="497.032" y2="252" stroke="#a4bac9" stroke-width="1.5"/>
+<line x1="1041.82" y1="240" x2="1041.82" y2="252" stroke="#a4bac9" stroke-width="1.5"/>
+<text x="60" y="270" font-size="14" fill="#eff7fa" text-anchor="middle" font-weight="400" >0 µs</text>
+<text x="395.782" y="270" font-size="14" fill="#eff7fa" text-anchor="middle" font-weight="400" >2736</text>
+<text x="497.032" y="270" font-size="14" fill="#eff7fa" text-anchor="middle" font-weight="400" >3561</text>
+<text x="1041.82" y="270" font-size="14" fill="#eff7fa" text-anchor="middle" font-weight="400" >8000</text>
+<text x="784.091" y="180" font-size="14" fill="#a4bac9" text-anchor="middle" font-weight="400" >free: decode C, choose the reply,</text>
+<text x="784.091" y="200" font-size="14" fill="#a4bac9" text-anchor="middle" font-weight="400" >prepare the next A and B</text>
+<rect x="40" y="296" width="16" height="16" rx="3" fill="#6fedbb" stroke="#6fedbb" />
+<text x="64" y="310" font-size="14" fill="#eff7fa" text-anchor="start" font-weight="400" >Console, or the ESP32: A 383 µs (511 symbols), B 359 µs (479 symbols), plus unmodulated carrier around both</text>
+<rect x="40" y="322" width="16" height="16" rx="3" fill="#ffcc77" stroke="#ffcc77" />
+<text x="64" y="336" font-size="14" fill="#eff7fa" text-anchor="start" font-weight="400" >Controller: about 256 µs (328 symbols that carry data, about 341 in all)</text>
+</svg>

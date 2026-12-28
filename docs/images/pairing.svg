@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 518" role="img" aria-labelledby="t d" font-family="'Segoe UI','Helvetica Neue',Arial,sans-serif">
+<title id="t">Pairing with Sync</title><desc id="d">Order of messages during pairing.</desc>
+<defs><marker id="m6fedbb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#6fedbb"/></marker><marker id="mffcc77" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#ffcc77"/></marker><marker id="m7fbaff" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#7fbaff"/></marker><marker id="ma4bac9" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#a4bac9"/></marker><marker id="mff8f8a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#ff8f8a"/></marker></defs>
+<rect width="1200" height="518" rx="14" fill="#0d151c"/>
+<text x="40" y="42" font-size="22" fill="#eff7fa" text-anchor="start" font-weight="700" >Pairing with Sync</text>
+<text x="40" y="67" font-size="15" fill="#a4bac9" text-anchor="start" font-weight="400" >Started by pressing Sync on the console, then on the controller. Symbol 78 is 1 while pairing is open.</text>
+<rect x="280" y="88" width="240" height="34" rx="8" fill="#6fedbb22" stroke="#6fedbb" />
+<text x="400" y="111" font-size="16" fill="#eff7fa" text-anchor="middle" font-weight="700" >Console, or the ESP32</text>
+<line x1="400" y1="122" x2="400" y2="498" stroke="#34505f" stroke-width="2"/>
+<rect x="840" y="88" width="240" height="34" rx="8" fill="#ffcc7722" stroke="#ffcc77" />
+<text x="960" y="111" font-size="16" fill="#eff7fa" text-anchor="middle" font-weight="700" >Controller</text>
+<line x1="960" y1="122" x2="960" y2="498" stroke="#34505f" stroke-width="2"/>
+<line x1="400" y1="160" x2="957" y2="160" stroke="#6fedbb" stroke-width="2.5" marker-end="url(#m6fedbb)"/>
+<text x="680" y="151" font-size="15" fill="#eff7fa" text-anchor="middle" font-weight="700" >Pairing is open</text>
+<text x="680" y="177" font-size="13" fill="#a4bac9" text-anchor="middle" font-weight="400" font-family="Consolas,Menlo,monospace" >2F C0 0D D3 43</text>
+<text x="258" y="165" font-size="13" fill="#a4bac9" text-anchor="end" font-weight="400" >up to 20 s</text>
+<line x1="960" y1="218" x2="403" y2="218" stroke="#ffcc77" stroke-width="2.5" marker-end="url(#mffcc77)"/>
+<text x="680" y="209" font-size="15" fill="#eff7fa" text-anchor="middle" font-weight="700" >Pairing request, with identifier</text>
+<text x="680" y="235" font-size="13" fill="#a4bac9" text-anchor="middle" font-weight="400" font-family="Consolas,Menlo,monospace" >0110, type 90</text>
+<text x="258" y="223" font-size="13" fill="#a4bac9" text-anchor="end" font-weight="400" >slot 0</text>
+<line x1="400" y1="276" x2="957" y2="276" stroke="#6fedbb" stroke-width="2.5" marker-end="url(#m6fedbb)"/>
+<text x="680" y="267" font-size="15" fill="#eff7fa" text-anchor="middle" font-weight="700" >Answer, with the identifier's last four bytes</text>
+<text x="680" y="293" font-size="13" fill="#a4bac9" text-anchor="middle" font-weight="400" font-family="Consolas,Menlo,monospace" >2F C0 BC ID4 ID5 ID6 ID7</text>
+<text x="258" y="281" font-size="13" fill="#a4bac9" text-anchor="end" font-weight="400" >from slot 1</text>
+<line x1="960" y1="334" x2="403" y2="334" stroke="#ffcc77" stroke-width="2.5" marker-end="url(#mffcc77)"/>
+<text x="680" y="325" font-size="15" fill="#eff7fa" text-anchor="middle" font-weight="700" >Pairing confirmation, about five times</text>
+<text x="680" y="351" font-size="13" fill="#a4bac9" text-anchor="middle" font-weight="400" font-family="Consolas,Menlo,monospace" >0110, type E5</text>
+<text x="258" y="339" font-size="13" fill="#a4bac9" text-anchor="end" font-weight="400" >next slots</text>
+<line x1="400" y1="392" x2="957" y2="392" stroke="#6fedbb" stroke-width="2.5" marker-end="url(#m6fedbb)"/>
+<text x="680" y="383" font-size="15" fill="#eff7fa" text-anchor="middle" font-weight="700" >Accepted</text>
+<text x="680" y="409" font-size="13" fill="#a4bac9" text-anchor="middle" font-weight="400" font-family="Consolas,Menlo,monospace" >7F C0, then FF C0</text>
+<text x="258" y="397" font-size="13" fill="#a4bac9" text-anchor="end" font-weight="400" >then</text>
+<rect x="280" y="428" width="800" height="34" rx="8" fill="#14212b" stroke="#34505f" />
+<text x="680" y="450" font-size="14" fill="#eff7fa" text-anchor="middle" font-weight="400" >The controller then connects as a known controller</text>
+<text x="258" y="455" font-size="13" fill="#a4bac9" text-anchor="end" font-weight="400" >23 to 46 slots after "accepted" ends</text>
+</svg>

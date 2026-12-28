@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 520" role="img" aria-labelledby="t d" font-family="'Segoe UI','Helvetica Neue',Arial,sans-serif">
+<title id="t">Firmware structure</title><desc id="d">Core 0 handles the serial port, saving and tuning. Core 1 runs the 8 ms radio slots with interrupts masked.</desc>
+<defs><marker id="m6fedbb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#6fedbb"/></marker><marker id="mffcc77" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#ffcc77"/></marker><marker id="m7fbaff" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#7fbaff"/></marker><marker id="ma4bac9" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#a4bac9"/></marker><marker id="mff8f8a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#ff8f8a"/></marker></defs>
+<rect width="1200" height="520" rx="14" fill="#0d151c"/>
+<text x="40" y="42" font-size="22" fill="#eff7fa" text-anchor="start" font-weight="700" >Division of work between the two cores</text>
+<text x="40" y="67" font-size="15" fill="#a4bac9" text-anchor="start" font-weight="400" >Core 1 has strict timing requirements and handles only the radio. Less time-critical work runs on core 0.</text>
+<rect x="40" y="90" width="440" height="406" rx="8" fill="#111d26" stroke="#34505f" />
+<text x="60" y="118" font-size="17" fill="#7fbaff" text-anchor="start" font-weight="700" >Core 0</text>
+<rect x="60" y="134" width="400" height="74" rx="8" fill="#7fbaff1e" stroke="#7fbaff" />
+<text x="76" y="159" font-size="15" fill="#eff7fa" text-anchor="start" font-weight="700" >Commands and reports</text>
+<text x="76" y="180" font-size="13" fill="#a4bac9" text-anchor="start" font-weight="400" >main.c: USB serial, 921600 baud</text>
+<rect x="60" y="220" width="400" height="74" rx="8" fill="#7fbaff1e" stroke="#7fbaff" />
+<text x="76" y="245" font-size="15" fill="#eff7fa" text-anchor="start" font-weight="700" >Tuning</text>
+<text x="76" y="266" font-size="13" fill="#a4bac9" text-anchor="start" font-weight="400" >tuner.c: follows the controller's frequency</text>
+<rect x="60" y="306" width="400" height="74" rx="8" fill="#7fbaff1e" stroke="#7fbaff" />
+<text x="76" y="331" font-size="15" fill="#eff7fa" text-anchor="start" font-weight="700" >Memory and status LED</text>
+<text x="76" y="352" font-size="13" fill="#a4bac9" text-anchor="start" font-weight="400" >store.c, led.c: eight controllers, status LED</text>
+<rect x="60" y="392" width="400" height="84" rx="8" fill="#ff8f8a1e" stroke="#ff8f8a" />
+<text x="76" y="417" font-size="15" fill="#eff7fa" text-anchor="start" font-weight="700" >Watchdog</text>
+<text x="76" y="438" font-size="13" fill="#a4bac9" text-anchor="start" font-weight="400" >fed only while both cores make progress;</text>
+<text x="76" y="456" font-size="13" fill="#a4bac9" text-anchor="start" font-weight="400" >otherwise the chip resets and the radio is off</text>
+<rect x="640" y="90" width="520" height="406" rx="8" fill="#111d26" stroke="#34505f" />
+<text x="660" y="118" font-size="17" fill="#6fedbb" text-anchor="start" font-weight="700" >Core 1, interrupts masked, every 8 ms</text>
+<rect x="660" y="134" width="480" height="64" rx="8" fill="#6fedbb1e" stroke="#6fedbb" />
+<text x="676" y="159" font-size="15" fill="#eff7fa" text-anchor="start" font-weight="700" >Send A and B</text>
+<text x="676" y="180" font-size="13" fill="#a4bac9" text-anchor="start" font-weight="400" >console.c builds, modem.c shapes, radio.c plays 8 million samples/s</text>
+<line x1="900" y1="198" x2="900" y2="221" stroke="#a4bac9" stroke-width="2" marker-end="url(#ma4bac9)"/>
+<rect x="660" y="222" width="480" height="64" rx="8" fill="#ffcc771e" stroke="#ffcc77" />
+<text x="676" y="247" font-size="15" fill="#eff7fa" text-anchor="start" font-weight="700" >Listen for C</text>
+<text x="676" y="268" font-size="13" fill="#a4bac9" text-anchor="start" font-weight="400" >radio.c captures 336 µs at 16 MS/s</text>
+<line x1="900" y1="286" x2="900" y2="309" stroke="#a4bac9" stroke-width="2" marker-end="url(#ma4bac9)"/>
+<rect x="660" y="310" width="480" height="64" rx="8" fill="#ffcc771e" stroke="#ffcc77" />
+<text x="676" y="335" font-size="15" fill="#eff7fa" text-anchor="start" font-weight="700" >Decode C</text>
+<text x="676" y="356" font-size="13" fill="#a4bac9" text-anchor="start" font-weight="400" >modem.c finds the packet, controller.c checks and repairs it</text>
+<line x1="900" y1="374" x2="900" y2="397" stroke="#a4bac9" stroke-width="2" marker-end="url(#ma4bac9)"/>
+<rect x="660" y="398" width="480" height="64" rx="8" fill="#6fedbb1e" stroke="#6fedbb" />
+<text x="676" y="423" font-size="15" fill="#eff7fa" text-anchor="start" font-weight="700" >Choose the reply</text>
+<text x="676" y="444" font-size="13" fill="#a4bac9" text-anchor="start" font-weight="400" >link.c: pairing, connection accept, vibration, switching off</text>
+<line x1="486" y1="250" x2="634" y2="250" stroke="#a4bac9" stroke-width="2.5" marker-end="url(#ma4bac9)" marker-start="url(#ma4bac9)"/>
+<text x="560" y="236" font-size="13" fill="#a4bac9" text-anchor="middle" font-weight="400" >events</text>
+<text x="560" y="272" font-size="13" fill="#a4bac9" text-anchor="middle" font-weight="400" >requests</text>
+</svg>

@@ -1,0 +1,120 @@
+name: Build
+
+# Every push is tested and built. A tag such as v1.0 also publishes a release, see firmware/README.md, "Versions and releases".
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Tests on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            run: |
+              python tests/test_firmware.py
+              python tests/test_link.py
+          - os: windows-latest
+            run: |
+              python tests/test_gamepad.py
+              if ($LASTEXITCODE) { exit 1 }
+              python tests/test_viewer.py
+              if ($LASTEXITCODE) { exit 1 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - run: python -m pip install numpy pyserial
+      - run: ${{ matrix.run }}
+
+  firmware:
+    name: Firmware for the DevKit V1
+    runs-on: ubuntu-latest
+    container: espressif/idf:v6.1.1
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check that the tag and version.txt agree
+        if: github.ref_type == 'tag'
+        run: |
+          version="v$(tr -d '\r\n' < firmware/version.txt)"
+          if [ "$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::The tag is $GITHUB_REF_NAME, but firmware/version.txt says $version"
+            exit 1
+          fi
+      - name: Build
+        run: |
+          . "$IDF_PATH/export.sh"
+          idf.py -C firmware -B build build
+      - name: Make the images
+        run: |
+          . "$IDF_PATH/export.sh"
+          name="x360-wireless-v$(tr -d '\r\n' < firmware/version.txt)-devkit-v1"
+          mkdir out
+          (cd build && python -m esptool --chip esp32 merge-bin --output "../out/$name.bin" @flash_args)
+          cp build/x360_wireless.bin "out/$name-update.bin"
+          {
+            cat NOTICE.md LICENSE-EXCEPTION.md LICENSE
+            printf '\n\n==== ESP-IDF ====\n\n'
+            cat "$IDF_PATH/LICENSE"
+            printf '\n\n==== esp-phy-lib ====\n\n'
+            cat "$IDF_PATH/components/esp_phy/lib/LICENSE"
+          } > out/LICENSES.txt
+          (cd out && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt && ls -l)
+      - uses: actions/upload-artifact@v7
+        with:
+          name: firmware
+          path: out/
+          if-no-files-found: error
+
+  release:
+    name: Release
+    if: github.ref_type == 'tag'
+    needs: [test, firmware]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: firmware
+          path: out
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            # This version's part of the changelog.
+            awk -v v="## ${GITHUB_REF_NAME#v}" '$0 == v {on = 1; next} /^## / {on = 0} on' CHANGELOG.md
+            cat <<END
+
+          ### Flash
+
+          For an **ESP32 DevKit V1** (original ESP32, 4 MB). Use your own port:
+
+              python -m pip install esptool
+              python -m esptool --chip esp32 --port COM7 --baud 460800 write-flash 0x0 x360-wireless-$GITHUB_REF_NAME-devkit-v1.bin
+
+          To update a board and keep its paired controllers, write the \`-update.bin\` file to \`0x10000\` instead.
+
+          > [!WARNING]
+          > This firmware transmits at 2.4 GHz with uncertified hardware. Whether you may do that depends on the laws where you are. Read
+          > [Before you transmit]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/firmware/README.md#before-you-transmit) first.
+          END
+          } > notes.md
+          gh release create "$GITHUB_REF_NAME" out/* --verify-tag --title "x360-wireless $GITHUB_REF_NAME" --notes-file notes.md

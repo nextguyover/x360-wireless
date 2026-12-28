@@ -1,0 +1,112 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 520" role="img" aria-labelledby="t d" font-family="'Segoe UI','Helvetica Neue',Arial,sans-serif">
+<title id="t">Controller packet</title><desc id="d">Fields of the controller packet by symbol number and the twelve bytes of an input report.</desc>
+<defs><marker id="m6fedbb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#6fedbb"/></marker><marker id="mffcc77" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#ffcc77"/></marker><marker id="m7fbaff" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#7fbaff"/></marker><marker id="ma4bac9" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#a4bac9"/></marker><marker id="mff8f8a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#ff8f8a"/></marker></defs>
+<rect width="1200" height="520" rx="14" fill="#0d151c"/>
+<text x="40" y="42" font-size="22" fill="#eff7fa" text-anchor="start" font-weight="700" >Controller packet</text>
+<text x="40" y="67" font-size="15" fill="#a4bac9" text-anchor="start" font-weight="400" >328 symbols that carry data. Widths are not to scale.</text>
+<rect x="40" y="90" width="125.517" height="58" rx="3" fill="#a4bac92b" stroke="#a4bac9" />
+<text x="102.759" y="115" font-size="14" fill="#eff7fa" text-anchor="middle" font-weight="700" >Preamble</text>
+<text x="102.759" y="134" font-size="12" fill="#a4bac9" text-anchor="middle" font-weight="400" >0–31</text>
+<rect x="165.517" y="90" width="135.172" height="58" rx="3" fill="#7fbaff2b" stroke="#7fbaff" />
+<text x="233.103" y="115" font-size="14" fill="#eff7fa" text-anchor="middle" font-weight="700" >Sync word</text>
+<text x="233.103" y="134" font-size="12" fill="#a4bac9" text-anchor="middle" font-weight="400" >32–59</text>
+<rect x="300.69" y="90" width="96.5517" height="58" rx="3" fill="#6fedbb2b" stroke="#6fedbb" />
+<text x="348.966" y="115" font-size="14" fill="#eff7fa" text-anchor="middle" font-weight="700" >Opening</text>
+<text x="348.966" y="134" font-size="12" fill="#a4bac9" text-anchor="middle" font-weight="400" >60–63</text>
+<rect x="397.241" y="90" width="86.8966" height="58" rx="3" fill="#a4bac92b" stroke="#a4bac9" />
+<text x="440.69" y="115" font-size="14" fill="#eff7fa" text-anchor="middle" font-weight="700" >Zeros</text>
+<text x="440.69" y="134" font-size="12" fill="#a4bac9" text-anchor="middle" font-weight="400" >64–71</text>
+<rect x="484.138" y="90" width="115.862" height="58" rx="3" fill="#6fedbb2b" stroke="#6fedbb" />
+<text x="542.069" y="115" font-size="14" fill="#eff7fa" text-anchor="middle" font-weight="700" >Item</text>
+<text x="542.069" y="134" font-size="12" fill="#a4bac9" text-anchor="middle" font-weight="400" >72–87</text>
+<rect x="600" y="90" width="96.5517" height="58" rx="3" fill="#6fedbb2b" stroke="#6fedbb" />
+<text x="648.276" y="115" font-size="14" fill="#eff7fa" text-anchor="middle" font-weight="700" >Type</text>
+<text x="648.276" y="134" font-size="12" fill="#a4bac9" text-anchor="middle" font-weight="400" >88–95</text>
+<rect x="696.552" y="90" width="251.034" height="58" rx="3" fill="#ffcc772b" stroke="#ffcc77" />
+<text x="822.069" y="115" font-size="14" fill="#eff7fa" text-anchor="middle" font-weight="700" >Body, 20 bytes</text>
+<text x="822.069" y="134" font-size="12" fill="#a4bac9" text-anchor="middle" font-weight="400" >96–255</text>
+<rect x="947.586" y="90" width="96.5517" height="58" rx="3" fill="#a4bac92b" stroke="#a4bac9" />
+<text x="995.862" y="115" font-size="14" fill="#eff7fa" text-anchor="middle" font-weight="700" >Fixed</text>
+<text x="995.862" y="134" font-size="12" fill="#a4bac9" text-anchor="middle" font-weight="400" >256–279</text>
+<rect x="1044.14" y="90" width="115.862" height="58" rx="3" fill="#ff8f8a2b" stroke="#ff8f8a" />
+<text x="1102.07" y="115" font-size="14" fill="#eff7fa" text-anchor="middle" font-weight="700" >Parity</text>
+<text x="1102.07" y="134" font-size="12" fill="#a4bac9" text-anchor="middle" font-weight="400" >280–327</text>
+<path d="M696.551724137931 148L40 200H1160L947.5862068965517 148z" fill="#ffcc77" opacity=".10"/>
+<text x="48" y="222" font-size="15" fill="#eff7fa" text-anchor="start" font-weight="700" >Body of an input report</text>
+<rect x="40" y="236" width="201.6" height="58" rx="3" fill="#ffcc772b" stroke="#ffcc77" />
+<text x="140.8" y="261" font-size="14" fill="#eff7fa" text-anchor="middle" font-weight="700" >Buttons</text>
+<text x="140.8" y="280" font-size="12" fill="#a4bac9" text-anchor="middle" font-weight="400" >bytes 0–1</text>
+<rect x="241.6" y="236" width="100.8" height="58" rx="3" fill="#ffcc772b" stroke="#ffcc77" />
+<text x="292" y="261" font-size="14" fill="#eff7fa" text-anchor="middle" font-weight="700" >LT</text>
+<text x="292" y="280" font-size="12" fill="#a4bac9" text-anchor="middle" font-weight="400" >2</text>
+<rect x="342.4" y="236" width="100.8" height="58" rx="3" fill="#ffcc772b" stroke="#ffcc77" />
+<text x="392.8" y="261" font-size="14" fill="#eff7fa" text-anchor="middle" font-weight="700" >RT</text>
+<text x="392.8" y="280" font-size="12" fill="#a4bac9" text-anchor="middle" font-weight="400" >3</text>
+<rect x="443.2" y="236" width="134.4" height="58" rx="3" fill="#ffcc772b" stroke="#ffcc77" />
+<text x="510.4" y="261" font-size="14" fill="#eff7fa" text-anchor="middle" font-weight="700" >Left X</text>
+<text x="510.4" y="280" font-size="12" fill="#a4bac9" text-anchor="middle" font-weight="400" >4–5</text>
+<rect x="577.6" y="236" width="134.4" height="58" rx="3" fill="#ffcc772b" stroke="#ffcc77" />
+<text x="644.8" y="261" font-size="14" fill="#eff7fa" text-anchor="middle" font-weight="700" >Left Y</text>
+<text x="644.8" y="280" font-size="12" fill="#a4bac9" text-anchor="middle" font-weight="400" >6–7</text>
+<rect x="712" y="236" width="134.4" height="58" rx="3" fill="#ffcc772b" stroke="#ffcc77" />
+<text x="779.2" y="261" font-size="14" fill="#eff7fa" text-anchor="middle" font-weight="700" >Right X</text>
+<text x="779.2" y="280" font-size="12" fill="#a4bac9" text-anchor="middle" font-weight="400" >8–9</text>
+<rect x="846.4" y="236" width="134.4" height="58" rx="3" fill="#ffcc772b" stroke="#ffcc77" />
+<text x="913.6" y="261" font-size="14" fill="#eff7fa" text-anchor="middle" font-weight="700" >Right Y</text>
+<text x="913.6" y="280" font-size="12" fill="#a4bac9" text-anchor="middle" font-weight="400" >10–11</text>
+<rect x="980.8" y="236" width="179.2" height="58" rx="3" fill="#a4bac92b" stroke="#a4bac9" />
+<text x="1070.4" y="261" font-size="14" fill="#eff7fa" text-anchor="middle" font-weight="700" >Zero</text>
+<text x="1070.4" y="280" font-size="12" fill="#a4bac9" text-anchor="middle" font-weight="400" >12–19</text>
+<text x="40" y="330" font-size="15" fill="#eff7fa" text-anchor="start" font-weight="700" >Buttons, first symbol first</text>
+<rect x="40" y="346" width="64" height="40" rx="4" fill="#ffcc772b" stroke="#ffcc77" />
+<text x="72" y="371" font-size="15" fill="#eff7fa" text-anchor="middle" font-weight="700" >RS</text>
+<text x="72" y="404" font-size="12" fill="#a4bac9" text-anchor="middle" font-weight="400" >96</text>
+<rect x="110" y="346" width="64" height="40" rx="4" fill="#ffcc772b" stroke="#ffcc77" />
+<text x="142" y="371" font-size="15" fill="#eff7fa" text-anchor="middle" font-weight="700" >LS</text>
+<text x="142" y="404" font-size="12" fill="#a4bac9" text-anchor="middle" font-weight="400" >97</text>
+<rect x="180" y="346" width="64" height="40" rx="4" fill="#ffcc772b" stroke="#ffcc77" />
+<text x="212" y="371" font-size="15" fill="#eff7fa" text-anchor="middle" font-weight="700" >Back</text>
+<text x="212" y="404" font-size="12" fill="#a4bac9" text-anchor="middle" font-weight="400" >98</text>
+<rect x="250" y="346" width="64" height="40" rx="4" fill="#ffcc772b" stroke="#ffcc77" />
+<text x="282" y="371" font-size="15" fill="#eff7fa" text-anchor="middle" font-weight="700" >Start</text>
+<text x="282" y="404" font-size="12" fill="#a4bac9" text-anchor="middle" font-weight="400" >99</text>
+<rect x="320" y="346" width="64" height="40" rx="4" fill="#ffcc772b" stroke="#ffcc77" />
+<text x="352" y="371" font-size="15" fill="#eff7fa" text-anchor="middle" font-weight="700" >→</text>
+<text x="352" y="404" font-size="12" fill="#a4bac9" text-anchor="middle" font-weight="400" >100</text>
+<rect x="390" y="346" width="64" height="40" rx="4" fill="#ffcc772b" stroke="#ffcc77" />
+<text x="422" y="371" font-size="15" fill="#eff7fa" text-anchor="middle" font-weight="700" >←</text>
+<text x="422" y="404" font-size="12" fill="#a4bac9" text-anchor="middle" font-weight="400" >101</text>
+<rect x="460" y="346" width="64" height="40" rx="4" fill="#ffcc772b" stroke="#ffcc77" />
+<text x="492" y="371" font-size="15" fill="#eff7fa" text-anchor="middle" font-weight="700" >↓</text>
+<text x="492" y="404" font-size="12" fill="#a4bac9" text-anchor="middle" font-weight="400" >102</text>
+<rect x="530" y="346" width="64" height="40" rx="4" fill="#ffcc772b" stroke="#ffcc77" />
+<text x="562" y="371" font-size="15" fill="#eff7fa" text-anchor="middle" font-weight="700" >↑</text>
+<text x="562" y="404" font-size="12" fill="#a4bac9" text-anchor="middle" font-weight="400" >103</text>
+<rect x="600" y="346" width="64" height="40" rx="4" fill="#ffcc772b" stroke="#ffcc77" />
+<text x="632" y="371" font-size="15" fill="#eff7fa" text-anchor="middle" font-weight="700" >Y</text>
+<text x="632" y="404" font-size="12" fill="#a4bac9" text-anchor="middle" font-weight="400" >104</text>
+<rect x="670" y="346" width="64" height="40" rx="4" fill="#ffcc772b" stroke="#ffcc77" />
+<text x="702" y="371" font-size="15" fill="#eff7fa" text-anchor="middle" font-weight="700" >X</text>
+<text x="702" y="404" font-size="12" fill="#a4bac9" text-anchor="middle" font-weight="400" >105</text>
+<rect x="740" y="346" width="64" height="40" rx="4" fill="#ffcc772b" stroke="#ffcc77" />
+<text x="772" y="371" font-size="15" fill="#eff7fa" text-anchor="middle" font-weight="700" >B</text>
+<text x="772" y="404" font-size="12" fill="#a4bac9" text-anchor="middle" font-weight="400" >106</text>
+<rect x="810" y="346" width="64" height="40" rx="4" fill="#ffcc772b" stroke="#ffcc77" />
+<text x="842" y="371" font-size="15" fill="#eff7fa" text-anchor="middle" font-weight="700" >A</text>
+<text x="842" y="404" font-size="12" fill="#a4bac9" text-anchor="middle" font-weight="400" >107</text>
+<rect x="880" y="346" width="64" height="40" rx="4" fill="#0d151c" stroke="#34505f" />
+<text x="912" y="371" font-size="15" fill="#a4bac9" text-anchor="middle" font-weight="700" >–</text>
+<text x="912" y="404" font-size="12" fill="#a4bac9" text-anchor="middle" font-weight="400" >108</text>
+<rect x="950" y="346" width="64" height="40" rx="4" fill="#ffcc772b" stroke="#ffcc77" />
+<text x="982" y="371" font-size="15" fill="#eff7fa" text-anchor="middle" font-weight="700" >Guide</text>
+<text x="982" y="404" font-size="12" fill="#a4bac9" text-anchor="middle" font-weight="400" >109</text>
+<rect x="1020" y="346" width="64" height="40" rx="4" fill="#ffcc772b" stroke="#ffcc77" />
+<text x="1052" y="371" font-size="15" fill="#eff7fa" text-anchor="middle" font-weight="700" >RB</text>
+<text x="1052" y="404" font-size="12" fill="#a4bac9" text-anchor="middle" font-weight="400" >110</text>
+<rect x="1090" y="346" width="64" height="40" rx="4" fill="#ffcc772b" stroke="#ffcc77" />
+<text x="1122" y="371" font-size="15" fill="#eff7fa" text-anchor="middle" font-weight="700" >LB</text>
+<text x="1122" y="404" font-size="12" fill="#a4bac9" text-anchor="middle" font-weight="400" >111</text>
+<rect x="40" y="432" width="1120" height="60" rx="8" fill="#14212b" stroke="#34505f" />
+<text x="60" y="456" font-size="14" fill="#eff7fa" text-anchor="start" font-weight="400" >Triggers: 0 to 255. Sticks: signed 16 bits, low byte first, right and up are positive.</text>
+<text x="60" y="478" font-size="14" fill="#a4bac9" text-anchor="start" font-weight="400" >The same whitening sequence is applied to symbols 96 to 279. The parity covers symbols 32 to 279 as sent.</text>
+</svg>

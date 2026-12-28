@@ -1,0 +1,207 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * Copyright (C) 2026 nextguyover */
+#include "link.h"
+
+#include <string.h>
+
+#ifdef ESP_PLATFORM
+#include "esp_attr.h"
+#else
+#define IRAM_ATTR
+#endif
+
+#define LOST_SLOTS 125u
+#define DOUBTFUL   8u                         /* with more wrong symbols it may be noise */
+
+#define LOST_AT_ONCE 8u                       /* a controller that never answered the welcome is given up sooner */
+#define PAIRING_SLOTS 2500u                   /* 20 s, as long as the console's own window */
+#define STUCK_SLOTS 1000u                     /* pairing began and the controller went silent */
+#define ACCEPTED_SLOTS 25u                    /* the controller connects only after this message has ended (measured) */
+
+/* The first byte is a code, as in the other messages. The other two are those of a real console. With made-up ones a
+ * controller pairs, but its connections break after seconds. */
+uint8_t link_offer[3] = {0x0d, 0xd3, 0x43};
+
+/* Section 1 as whole bytes. The first two name the message. */
+static void say(console_t *c, uint8_t first, uint8_t second, const uint8_t *bytes, unsigned n)
+{
+    memset(c->section, 0, sizeof c->section);
+    c->section[0] = first;
+    c->section[1] = second;
+    if (n) memcpy(c->section + 2, bytes, n);
+}
+
+#define HEARD           0x80u                  /* symbol 111, set in the first byte */
+#define SAY_EMPTY       0x7f, 0xc0
+
+static bool IRAM_ATTR paired(const uint8_t (*list)[8], unsigned pairs, const uint8_t *who)
+{
+    for (unsigned k = 0; k < pairs; k++)
+        if (!memcmp(list[k], who, 8)) return true;
+    return false;
+}
+
+unsigned IRAM_ATTR link_remember(uint8_t (*list)[8], unsigned pairs, const uint8_t *who)
+{
+    if (paired((const uint8_t (*)[8])list, pairs, who)) return pairs;
+    if (pairs == LINK_PAIRED) memmove(list[0], list[1], --pairs * 8u);
+    memcpy(list[pairs], who, 8);
+    return pairs + 1u;
+}
+
+static void IRAM_ATTR idle(link_t *l, console_t *c, link_state_t state)
+{
+    l->state = state;
+    l->step = l->missed = 0;
+    l->confirmed = l->off = false;
+    l->motors[0] = l->motors[1] = l->quiet = 0;
+    c->pairing = state == LINK_OPEN;
+    c->linked = false;
+    if (state == LINK_OPEN) say(c, 0x2f, 0xc0, link_offer, sizeof link_offer);
+    else say(c, SAY_EMPTY, NULL, 0);
+}
+
+void link_start(link_t *l, console_t *c, bool open, const uint8_t *mine)
+{
+    memset(l, 0, sizeof *l);
+    if (HOST_CONNECT && mine) {
+        l->connect = true;
+        memcpy(l->mine, mine, sizeof l->mine);
+        l->pairs = (uint8_t)link_remember(l->paired, 0, mine);
+    }
+    idle(l, c, open ? LINK_OPEN : LINK_CLOSED);
+}
+
+void link_live(link_t *l, console_t *c, const uint8_t (*paired)[8], unsigned pairs)
+{
+    link_start(l, c, false, NULL);
+    l->connect = l->stay = HOST_CONNECT;
+    l->pairs = (uint8_t)(pairs < LINK_PAIRED ? pairs : LINK_PAIRED);
+    memcpy(l->paired, paired, l->pairs * sizeof l->paired[0]);
+}
+
+void IRAM_ATTR link_pair(link_t *l, console_t *c)
+{
+    if (!l->connect || l->state > LINK_OPEN) return;           /* pairing or connected: do not disturb it */
+    idle(l, c, LINK_OPEN);
+    l->learn = true;
+}
+
+void IRAM_ATTR link_motors(link_t *l, uint8_t first, uint8_t second)
+{
+    l->motors[0] = first;
+    l->motors[1] = second;
+    l->quiet = 60;                             /* about a second of zeros after the end, in case one is lost */
+}
+
+void IRAM_ATTR link_off(link_t *l) { l->off = l->state == LINK_CONNECTED; }
+
+static bool is(const frame_t *f, unsigned opening, unsigned type)
+{
+    return f && f->intact && f->kind == FRAME_OTHER && f->opening == opening && f->type == type;
+}
+
+#if HOST_CONNECT
+/* The code, then the last four bytes of the identifier the controller has just sent. */
+static void IRAM_ATTR address(console_t *c, uint8_t first, uint8_t code, const uint8_t *mine)
+{
+    const uint8_t b[5] = {code, mine[4], mine[5], mine[6], mine[7]};
+    say(c, first, 0xc0, b, sizeof b);
+}
+
+/* A controller has gone. */
+static void IRAM_ATTR gone(link_t *l, console_t *c, link_end_t why)
+{
+    l->left = why;
+    if (l->stay) idle(l, c, LINK_CLOSED);
+    else l->end = why;
+}
+
+static void IRAM_ATTR converse(link_t *l, console_t *c, const frame_t *f)
+{
+    if (l->learn && l->state == LINK_OPEN && is(f, 6, TYPE_REQUEST)) {
+        memcpy(l->mine, f->body, sizeof l->mine);
+        l->pairs = (uint8_t)link_remember(l->paired, l->pairs, l->mine);
+    }
+    /* A second paired controller has to wait until the first one has gone. */
+    if (is(f, 15, TYPE_JOIN) && l->state != LINK_JOINING && l->state != LINK_CONNECTED &&
+        paired((const uint8_t (*)[8])l->paired, l->pairs, f->body)) memcpy(l->mine, f->body, sizeof l->mine);
+    const bool mine = l->pairs && f && f->intact && !memcmp(f->body, l->mine, sizeof l->mine);
+    const uint8_t heard = f && f->intact ? HEARD : 0u;
+    if (mine && is(f, 15, TYPE_GOODBYE)) {
+        gone(l, c, END_GOODBYE);
+        return;
+    }
+    if (mine && is(f, 15, TYPE_JOIN)) {        /* also from a controller that was paired before */
+        idle(l, c, LINK_JOINING);
+        l->learn = false;
+        l->joins++;
+        address(c, 0x6f, 0xbb, l->mine);       /* the welcome has to be in the very next slot */
+        return;
+    }
+    l->step++;
+    switch (l->state) {
+    case LINK_OPEN:
+        if (!mine || !is(f, 6, TYPE_REQUEST)) {
+            if (l->stay && l->step >= PAIRING_SLOTS) idle(l, c, LINK_CLOSED);
+            break;
+        }
+        l->state = LINK_ANSWER;
+        l->step = 0;
+        /* fall through */
+    case LINK_ANSWER:
+        if (mine && is(f, 6, TYPE_SECOND)) {
+            l->state = LINK_ACCEPTED;
+            l->step = 0;
+            say(c, SAY_EMPTY, NULL, 0);
+        } else if (l->stay && l->step >= STUCK_SLOTS) idle(l, c, LINK_OPEN);
+        else address(c, 0x2f, 0xbc, l->mine);  /* until the controller goes on */
+        break;
+    case LINK_ACCEPTED:
+        if (l->stay && l->step >= ACCEPTED_SLOTS) idle(l, c, LINK_CLOSED);
+        else say(c, HEARD | 0x7f, 0xc0, NULL, 0);
+        break;
+    case LINK_JOINING:
+        l->state = LINK_CONNECTED;
+        /* fall through */
+    case LINK_CONNECTED:
+        l->missed = f && f->wrong <= DOUBTFUL ? 0 : l->missed + 1u;
+        l->confirmed |= f && f->intact && f->kind != FRAME_OTHER;
+        if (!l->confirmed && l->missed >= LOST_AT_ONCE) {
+            idle(l, c, LINK_CLOSED);           /* it did not take the welcome. It will ask again */
+            break;
+        }
+        if (l->missed >= LOST_SLOTS) {
+            gone(l, c, END_LOST);
+            break;
+        }
+        c->linked = true;
+        /* Times as after the real console's welcome. A cleared ACK bit makes the controller send its state again. */
+        if (l->confirmed && l->step == 65u) say(c, heard | 0x08, 0x42, NULL, 0);          /* light of player 1 */
+        else if (l->confirmed && l->step >= 84u && (l->step - 84u) % 125u == 0)            /* once a second */
+            say(c, heard | 0x0c, (l->step - 84u) / 125u & 1u ? 0x1f : 0x1e, NULL, 0);
+        else if (l->confirmed && l->off && l->step % 25u == 0) say(c, heard | 0x08, 0xc0, NULL, 0);
+        else if (l->confirmed && l->step > 65u && l->step % 2u && (l->motors[0] || l->motors[1] || l->quiet)) {
+            const uint8_t b[3] = {0, l->motors[0], l->motors[1]};
+            if (!l->motors[0] && !l->motors[1]) l->quiet--;
+            say(c, heard | 0x1f, 0xc0, b, sizeof b);
+        } else say(c, (l->step > 1u ? heard : 0u) | 0x0f, 0xc0, NULL, 0);   /* the first one is always without */
+        break;
+    default:
+        break;
+    }
+}
+#endif
+
+void IRAM_ATTR link_slot(link_t *l, console_t *c, const frame_t *f)
+{
+#if HOST_CONNECT
+    if (l->connect) {
+        converse(l, c, f);
+        return;
+    }
+#else
+    (void)c;
+#endif
+    if (is(f, 6, TYPE_REQUEST)) l->end = END_REQUEST;
+}
