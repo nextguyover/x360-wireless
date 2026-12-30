@@ -19,6 +19,8 @@ A reverse-engineered specification for the radio protocol of the Xbox 360 wirele
 > **The firmware transmits at 2.4 GHz from hardware that was never certified for it.** Whether you may do that depends on where you are.
 > Read [Before you transmit](firmware/README.md#before-you-transmit) first.
 
+See [Reverse Engineering](docs/reverse-engineering.md) for a full technical breakdown of the investigative process, from the first ESP32 radio captures to a working receiver.
+
 ## Functionality
 
 | Feature | Status | Notes |
@@ -292,12 +294,9 @@ Channels of A from register 2A5B7: 14 9 27 13 9 4 22 34 37 0 2 1
 The parity of the idle packet (`filler` above), `9E 5E D7 44 8F 78`, is also what a real resting controller sends.
 </details>
 
-### How this was reverse engineered
-
-The band, the 41 channels, the modulation and the data rate are in Microsoft's public test report for the FCC (receiver C3K1086), and were checked by measuring. Everything else was determined from recordings: an ESP32
-with [ESP-SDR](https://github.com/ESPARGOS/esp-sdr) recorded short pieces of raw signal between a console and its controller, while various actions were triggered. Fields were found by comparing packets, forming hypotheses, and checking them against new recordings. The bulk of this reverse engineering work was performed by LLMs. No Microsoft firmware or drivers were disassembled in the course of this work.
-
 ## Credits
+
+The bulk of this reverse engineering work was performed by LLMs. No Microsoft firmware or drivers were disassembled.
 
 - [ESPIQ](https://github.com/Andste82/espiq) by Andste82 discovered how to send arbitrary signals with an original ESP32, by writing samples straight into the radio's DAC (digital-to-analogue converter). **This firmware's transmitter
   uses that method and code derived from ESPIQ.** See [NOTICE.md](NOTICE.md).
