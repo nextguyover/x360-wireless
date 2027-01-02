@@ -167,6 +167,9 @@ def test_controller(count=300):
         late.append((r.start-SKIP-12)/16-start)
     assert wrong==0 and np.ptp(late)<1.5 and abs(np.mean(late))<1,(wrong,late)
     assert np.abs(offs).max()<25000,offs
+    # One of four real controllers was 150 kHz off.
+    far=[listen(lib,capture(air(lib,report(k%4>1)),16,(k%2*2-1)+off,40,12,rng,8192),k%2*2-1)[0] for off in(-.15,.15) for k in range(50)]
+    assert sum(bool(f and f.intact) for f in far)>=98,far
     # Nothing is found in noise or in the host's own packets, and damage is noticed.
     empty=0
     for n in range(1000):

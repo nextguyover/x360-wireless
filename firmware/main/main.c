@@ -30,7 +30,7 @@
 #define VERSION     "x360-wireless " FIRMWARE_VERSION
 
 static modem_tx_config_t tx = {.amplitude = 100};
-static unsigned gain = 34, lead_us = 400;
+static unsigned gain = 54, lead_us = 400;
 static uint8_t mine[8];
 static bool named;
 static store_t store;

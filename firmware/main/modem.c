@@ -198,6 +198,7 @@ modem_rx_t IRAM_ATTR modem_rx(const uint32_t *words, size_t count, int if_mhz, u
     /* From here one sum a symbol is enough. The turn over the whole symbol holds up better than its halves when the signal
      * fades: 89 % against 72 % of recorded controller packets came out intact. */
     int32_t power = 0, along = 0, across = 0;  /* all over 64 */
+    int32_t lean = 0;                          /* tangent of what every turn has beyond 90 degrees, times 2^30 */
     const uint32_t *w = words + r.start;
 #define AT(w) sum(sample(w, 1), sample(w, 0), sample((w) - 2, 0), side)
     iq_t z = r.start >= 2 ? AT(w) : sum(sample(w, 1), sample(w, 0), sample(w, 0), side);
@@ -207,9 +208,16 @@ modem_rx_t IRAM_ATTR modem_rx(const uint32_t *words, size_t count, int if_mhz, u
         const int32_t re = z.i * y.i + z.q * y.q, im = z.i * y.q - z.q * y.i;
         /* The carrier has turned by 270 degrees, the symbol by 90 one way or the other. */
         const int32_t up = side * re, rest = -side * im;           /* sine and cosine of the symbol's own turn */
-        bits[b] = up > 0;
-        along += (up > 0 ? up : -up) >> 6;
-        across += (up > 0 ? -rest : rest) >> 6;                    /* what the turn lacks or has beyond 90 degrees, upwards positive */
+        /* A controller can be far off: one of four was 150 kHz away, which is 41 degrees a symbol. The sync word is known, so it
+         * tells by how much, and the decisions after it allow for that. */
+        const bool one = b < MODEM_SYNC_BITS ? sync >> (MODEM_SYNC_BITS - 1u - b) & 1u : up > (int32_t)((int64_t)rest * lean >> 30);
+        bits[b] = one;
+        along += (one ? up : -up) >> 6;
+        across += (one ? -rest : rest) >> 6;                       /* what the turn lacks or has beyond 90 degrees, upwards positive */
+        if (b == MODEM_SYNC_BITS - 1u && along > 0) {
+            const float t = (float)across / (float)along;
+            lean = (int32_t)((t > 1.0f ? 1.0f : t < -1.0f ? -1.0f : t) * 1073741824.0f);
+        }
         power += (z.i * z.i + z.q * z.q) >> 6;
         z = y;
     }
