@@ -8,7 +8,7 @@
 <text x="102.759" y="115" font-size="14" fill="#eff7fa" text-anchor="middle" font-weight="700" >Preamble</text>
 <text x="102.759" y="134" font-size="12" fill="#a4bac9" text-anchor="middle" font-weight="400" >0–31</text>
 <rect x="165.517" y="90" width="135.172" height="58" rx="3" fill="#7fbaff2b" stroke="#7fbaff" />
-<text x="233.103" y="115" font-size="14" fill="#eff7fa" text-anchor="middle" font-weight="700" >Sync word</text>
+<text x="233.103" y="115" font-size="14" fill="#eff7fa" text-anchor="middle" font-weight="700" >Sync, console</text>
 <text x="233.103" y="134" font-size="12" fill="#a4bac9" text-anchor="middle" font-weight="400" >32–59</text>
 <rect x="300.69" y="90" width="96.5517" height="58" rx="3" fill="#6fedbb2b" stroke="#6fedbb" />
 <text x="348.966" y="115" font-size="14" fill="#eff7fa" text-anchor="middle" font-weight="700" >Opening</text>
