@@ -231,7 +231,8 @@ def no_window(output,port=None,logs=None,make=virtual_pad.Pad,check=virtual_pad.
             except(OSError,ValueError,KeyError,TypeError):saved=None
             try:found=port or link.find(saved)
             except RuntimeError as exc:tell(str(exc));time.sleep(2);continue
-            output.mkdir(parents=True,exist_ok=True);settings.write_text(json.dumps(dict(port=found)))
+            try:output.mkdir(parents=True,exist_ok=True);settings.write_text(json.dumps(dict(port=found)))
+            except OSError:pass # A read-only system, such as a MiSTer. Then it looks for the ESP32 each time.
             bridge=Bridge(found,logs and logs/datetime.now().strftime('%Y%m%d-%H%M%S-%f.jsonl'),make,monitor)
             while not bridge.ended:
                 if not bridge.events.empty():time.sleep(.01);continue # First all that belongs together.
