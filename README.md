@@ -30,8 +30,8 @@ See [Reverse Engineering](docs/reverse-engineering.md) for a full technical brea
 | Vibration, player light, switching off, battery level | ✅ | 
 | Pairing with the Sync button | ✅ | |
 | Avoiding channels with interference | ❌ | See [Channel hopping](#channel-hopping) |
-| Several controllers at once | ⚠️ | Up to four. So far tested with a second ESP32 that plays four controllers, not with real ones. Their times and messages are from a real console, see [One slot](#one-slot) |
-| Chatpad | ⚠️ | The firmware starts it and passes its keys on. Tested in the same way. Gamepad Bridge does not use them yet |
+| Several controllers at once | ⚠️ | Up to four, tested with four real ones, see [One slot](#one-slot). About 97% of their packets arrived intact, 92% with one whose frequency is further off than the others' |
+| Chatpad | ⚠️ | The firmware starts it and passes its keys on. Tested with one real chatpad. Gamepad Bridge does not use them yet |
 | Headset | ❌ | |
 
 
@@ -58,7 +58,6 @@ Everything here was reverse engineered with one console and one controller, and 
 ## Contributing
 
 - Feel free to try this with other controllers, consoles and boards, and report what happens.
-- Record several controllers **while they connect**: does a new one use the time of the first free place?
 - Measure the transmitted power and spectrum.
 
 Please avoid posting identifiers (e.g. the 8 byte ID of a controller).
@@ -151,7 +150,7 @@ A console does not have to use substitutes. This firmware never does: it always 
 | 77 | 0 in A, 1 in B |
 | 78 | 1 while pairing is open |
 | 79–81 | `011`. *Unknown.* Symbol 81 was 0 for about a second when a controller left. Changing 79 to 83 one at a time did not disturb a connection |
-| 82–84 | A number, the first free place, counted from 0: 0 with no controller, 1 with one, up to 4 with all four. With controllers 1, 3 and 4 connected and 2 gone it is 1. *Inferred:* it tells a new controller which time to use |
+| 82–84 | A number, the first free place, counted from 0: 0 with no controller, 1 with one, up to 4 with all four. With controllers 1, 3 and 4 connected and 2 gone it is 1. It tells a new controller which time to use: four real ones each took the place offered here |
 | 85–91 | Substitute channels, see above |
 | 92–110 | Hop register |
 | 111–430 | Four sections of ten bytes, under the [whitening sequence](#whitening-sequence) |

@@ -35,7 +35,7 @@ This replaces the controller's pairing with its Xbox. To use it there again, pai
 After that, the controller connects to whichever of the two is on and answers first.
 
 > [!NOTE]
-> Tested with one real controller so far, and with four simulated ones. Please report your results.
+> The firmware was tested with four real controllers. Gamepad Bridge itself was tested with one real controller and four simulated ones so far. Please report your results.
 
 | Button | Effect |
 |---|---|
