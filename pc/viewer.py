@@ -145,6 +145,7 @@ class Viewer:
         c=self.c
         while not self.q.empty():
             t,e=self.q.get()
+            if e.get('pad') and e['kind']!='status':continue # It shows the first controller.
             if e['kind'] in ('status','fatal'):
                 self.message=e['message'][:50]
                 self.dead=e['kind']=='fatal'

@@ -30,13 +30,14 @@ See [Reverse Engineering](docs/reverse-engineering.md) for a full technical brea
 | Vibration, player light, switching off, battery level | ✅ | 
 | Pairing with the Sync button | ✅ | |
 | Avoiding channels with interference | ❌ | See [Channel hopping](#channel-hopping) |
-| Several controllers at once | ❌ | |
-| Chatpad and headset | ❌ | |
+| Several controllers at once | ⚠️ | Up to four, tested with four real ones, see [One slot](#one-slot). 99% of their packets arrived intact, about 90% of those of one with a weak signal |
+| Chatpad | ⚠️ | The firmware starts it and passes its keys on. Tested with one real chatpad. Gamepad Bridge does not use them yet |
+| Headset | ❌ | |
 
 
 ✅ works  ·  ⚠️ works with limits  ·  ❌ not supported
 
-Everything here was reverse engineered with one console and one controller, so multiple controllers are not supported yet. Reports from other hardware are very welcome.
+Everything here was reverse engineered with one console and one controller, and later compared with a second console and four controllers. Reports from other hardware are very welcome.
 
 ## Quick start
 
@@ -57,7 +58,6 @@ Everything here was reverse engineered with one console and one controller, so m
 ## Contributing
 
 - Feel free to try this with other controllers, consoles and boards, and report what happens.
-- Record an Xbox with **two or more controllers**: when do they send, and what do sections 2 to 4 hold?
 - Measure the transmitted power and spectrum.
 
 Please avoid posting identifiers (e.g. the 8 byte ID of a controller).
@@ -83,18 +83,34 @@ Symbols are counted from 0, and symbol 0 is the first one sent. Unless noted, th
 
 ![One slot: A at 0, B at 2736, C at 3561 microseconds, the next slot at 8000](docs/images/slot.svg)
 
-Everything happens in slots of 8 ms, and the console sets the timing. It sends the same information twice, as packets A and B on two channels. A connected
-controller answers with one packet, C.
+Everything happens in slots of 8 ms, and the console sets the timing. It sends the same information twice, as packets A and B on two channels. Every connected
+controller answers with one packet, C, in every slot.
 
 - The console's own clock ran at 8000.16 to 8000.18 µs, seen from an ESP32 with an ordinary crystal.
-- C is sent on the channel of the **next** A.
+- C is sent on the channel of the **next** A. This and the picture are for the first controller.
+- Up to four controllers share the slot. Each has its own time, about 922 µs after the one before, and the third and fourth use the channel of the A after the next:
+
+  | Controller | Start of C, from the start of A | Channel |
+  |---|---|---|
+  | 1 | 3561 µs | of A one slot later |
+  | 2 | 4483 µs | of A one slot later |
+  | 3 | 5405 µs | of A two slots later |
+  | 4 | 6328 µs | of A two slots later |
+
+  Substitute channels count as well.
 - C has the same length and timing whether or not a button changed, so only decoding it shows which. See [Reports and idle packets](#reports-and-idle-packets).
 
 ### Channel hopping
 
 ![Channels of 140 slots, computed](docs/images/hopping.svg)
 
-The hopping sequence comes from a 19-bit linear-feedback shift register (LFSR) that every console packet carries unencrypted, in symbols 92 to 110. One packet is enough to know all later channels.
+The hopping sequence comes from a 19-bit linear-feedback shift register (LFSR) that every console packet carries unencrypted, in symbols 92 to 110. One packet is enough to know all later channels, once the console's feedback is known.
+
+**The feedback**, the bits that make the new one, **differs from console to console**. The code shows that of the first test console, `5D343`. A second one had `1660D`, and 28,251 of 28,251 steps fit it. Both give the longest possible period, 524,287. *Inferred:* every console has its own.
+
+- The pairing message tells it to the controller: `0D D3 43` is `5D343` with one more bit above it, the polynomial's *x*¹⁹. The second console sent `09 66 0D`.
+- It can also be computed from packets: each pair of neighbouring slots gives one linear equation for the 19 unknown bits.
+- With the wrong feedback a listener still finds the next 12 or so packets, because only the lowest 7 bits choose the channel. Then it loses the console.
 
 ```python
 channel_a = (register & 127) % 41
@@ -128,33 +144,39 @@ A console does not have to use substitutes. This firmware never does: it always 
 | Symbols | Contents |
 |---|---|
 | 0–31 | Preamble: `01` sixteen times |
-| 32–74 | Sync word `1101001100010100110110111110001100111000011` |
+| 32–47 | Sync word `1101001100010100` |
+| 48–74 | The console's own identifier, the same in all its packets. That of the first test console is `110110111110001100111000011`, the second one's is different |
 | 75–76 | `10`, `01`, `00` in turn, slot by slot |
 | 77 | 0 in A, 1 in B |
 | 78 | 1 while pairing is open |
-| 79–83 | `01100`. *Unknown.* Symbol 81 was 0 for about a second when a controller left. Changing them one at a time did not disturb a connection |
-| 84 | 1 while a controller is connected |
+| 79–81 | `011`. *Unknown.* Symbol 81 was 0 for about a second when a controller left. Changing 79 to 83 one at a time did not disturb a connection |
+| 82–84 | A number, the first free place, counted from 0: 0 with no controller, 1 with one, up to 4 with all four. With controllers 1, 3 and 4 connected and 2 gone it is 1. It tells a new controller which time to use: four real ones each took the place offered here |
 | 85–91 | Substitute channels, see above |
 | 92–110 | Hop register |
 | 111–430 | Four sections of ten bytes, under the [whitening sequence](#whitening-sequence) |
 | 431–478 | [Parity](#error-correction) |
 | 479–510 | `11000011` four times. Only in A |
 
-*Inferred:* each section belongs to one of four controllers. Only the first was ever in use, with one controller. An empty section is `7F C0` and eight zero bytes.
+Sections 1 to 4 belong to controllers 1 to 4, each with its own messages and ACK bit. The offer to pair stands in the first free one. An empty section is `7F C0` and eight zero bytes.
 
 **Messages.** The first two bytes name the message. `ID` is the controller's identifier, counted from byte 0. Sent by the ESP32, those marked ✓ did what the table says.
 
 | Bytes | Meaning | |
 |---|---|---|
 | `7F C0` | Empty, no controller connected | ✓ |
-| `2F C0 0D D3 43` | Pairing is open | ✓ |
+| `2F C0 0D D3 43` | Pairing is open. The last three bytes are the console's [hopping feedback](#channel-hopping) | ✓ |
 | `2F C0 BC ID4 ID5 ID6 ID7` | Answer to a pairing request | ✓ |
 | `6F C0 BB ID4 ID5 ID6 ID7` | Connection accept, the answer to a connection packet | ✓ |
 | `0F C0` | Connected, no message | ✓ |
-| `88 42` | Light of player 1. *Inferred:* other second bytes set other lights | ✓ |
+| `88 42` | Light of player 1. `88 43`, `88 44` and `88 45` are players 2 to 4 | ✓ for player 1 |
 | `9F C0 00 L R` | Vibration, left and right motor, 0 to 255 each. The console sends it every 2 to 3 slots, also with zeros | ✓ |
 | `88 C0` | Switch off | ✓ |
-| `8C 1E`, `8C 1F` | In turn, once a second. *Unknown* | |
+| `8C 1E`, `8C 1F` | In turn, once a second, with a chatpad and without. *Inferred:* keeps a chatpad going | |
+| `8C 1B` | Starts a [chatpad](#the-chatpad) | |
+| `8C 10` to `8C 17` | Its lights: 1 Shift, 2 green, 4 orange, added up | |
+| `8C 0B`, `8C 03` | Its People light on, off | |
+| `8C 1D`, `8C 18` | Once each after a chatpad has started. *Unknown* | |
+| `8A 40` | The answer to item 6, see [Items](#items) | |
 | `6F C0 AB 03`, `6F C0 CD 03`, `6F C0 EE ID4 ID5 ID6 ID7` | One after another after a controller is lost, for about 60 slots. *Unknown* | |
 
 **The acknowledgement (ACK) bit.** The highest bit of byte 0 tells the controller whether its packet in the previous slot was received: 1 if it was, 0 if it was lost.
@@ -172,13 +194,14 @@ What a 0 does depends on the packet that was lost:
 | Symbols | Contents |
 |---|---|
 | 0–31 | Preamble: `01` sixteen times |
-| 32–59 | Sync word `0001011001110101100111000011` |
+| 32–47 | Sync word `0001011001110101` |
+| 48–59 | The last twelve symbols of the console's identifier, `100111000011` for the first test console |
 | 60–63 | Opening: together with the type, the kind of packet |
 | 64–71 | Zeros |
 | 72–87 | Item: a 4-bit number and a 12-bit value. `F` and 0 when there is none |
 | 88–95 | Type |
 | 96–255 | Body of 20 bytes, under the [whitening sequence](#whitening-sequence) |
-| 256–279 | Three zero bytes, under the same sequence |
+| 256–279 | Three more bytes under the same sequence, zeros except from a [chatpad](#the-chatpad) |
 | 280–327 | [Parity](#error-correction) |
 
 About 13 more symbols follow before the power drops. They are weak and carry nothing known.
@@ -187,6 +210,7 @@ About 13 more symbols follow before the power drops. They are weak and carry not
 |---|---|---|---|
 | `0001` | `28` | Input report | See below |
 | `0000` | `3B` | Idle packet: controller present, no change | Zeros |
+| `0010` | `3B` | From the chatpad | See [below](#the-chatpad) |
 | `0110` | `90`, then `E5` | Pairing: request, then confirmation | Identifier, 8 bytes |
 | `1111` | `91`, then `F7` | Connecting: first and second packet | Identifier. The second adds a list of items |
 | `1111` | `D5` | Disconnect packet | Identifier |
@@ -218,6 +242,36 @@ In the first packets after connecting, the controller describes itself, one item
 |---|---|---|
 | 0, 2, 3, 4 | `020`, `01D`, `003`, `001` | *Unknown* |
 | 1 | `3E2`, `3E3`, and `3C2` when switching off | *Inferred:* bits 6 and 7 are the battery level, 3 is full |
+| 1 | `7EA`, `FEA` instead of `3E2`, `BE2` | *Inferred:* something is in the headset socket. Seen with a chatpad that was not pushed in all the way. One that is seated properly does not change the item |
+| 6 | `000` | *Inferred:* something was put into the headset socket or taken out. Item 1 follows after half a second |
+
+#### The chatpad
+
+Recorded with one US chatpad. Its packets have a body of 23 bytes, of which the last five count:
+
+| Body bytes 18 to 22 | Meaning |
+|---|---|
+| `F0 03 00 n n` | It wants to be started |
+| `F0 04 x n n` | It is running. Once a second, `n` counts to 15 and begins again |
+| `00 mod key1 key2 00` | What is held now: modifiers and up to two keys. Sent on every change, also when the last key is released |
+| `FF 01 00 10 00`, `01 01 01 10 07` | Once each, after `8C 1D` and `8C 18`. *Unknown* |
+
+Modifiers add up: 1 Shift, 2 green, 4 orange, 8 People. The chatpad only reports that they are held. What green and Q mean together is up to the receiver.
+
+**Starting it.** A chatpad sends no keys until it has been started. This is what the console did after a chatpad was pushed on:
+
+1. The chatpad sends `F0 03`.
+2. The console sends `8C 1B`, and again after 16 slots, until the chatpad sends `F0 04`.
+3. The console sends `8C 1D`, `8C 18`, `8C 10` and `8C 03`, a few slots apart, and the chatpad answers the first two.
+4. From then on `8C 1E` and `8C 1F` continue as before, and the keys come.
+
+| Keys | Codes |
+|---|---|
+| 1 to 0 | `17` `16` `15` `14` `13` `12` `11` `67` `66` `65` |
+| Q to P | `27` `26` `25` `24` `23` `22` `21` `76` `75` `64` |
+| A to L, comma | `37` `36` `35` `34` `33` `32` `31` `77` `72` `62` |
+| Z to M, full stop, Enter | `46` `45` `44` `43` `42` `41` `52` `53` `63` |
+| Left, Space, Right, Backspace | `55` `54` `51` `71` |
 
 ### Whitening sequence
 
@@ -229,7 +283,7 @@ The same 62 symbols (`PATTERN` in the reference code) are applied by XOR to the 
 ```
 
 It starts at symbol 96 of a controller packet, and at symbol 119 of a console packet as if it had started earlier, so symbol 111 gets element 54. It repeats without a break.
-This is not encryption: it never changes, and it keeps long runs of equal symbols off the air. It was the same in every recording, but all of them are from one pair of devices.
+This is not encryption: it never changes, and it keeps long runs of equal symbols off the air. It was the same with both consoles and all controllers.
 
 ### Error correction
 
@@ -254,7 +308,7 @@ A controller ignored a console that sent zeros in place of the parity. *Unknown:
 
 ![A known controller connects](docs/images/connect.svg)
 
-- **A controller asks any console it hears**, on that console's own hopping sequence. A console packet does not identify its console, so the controller cannot tell in advance which one sent it.
+- **A controller asks any console it hears**, on that console's own hopping sequence. *Unknown:* whether it looks at the identifier in the console packet first.
 - The connection accept (`welcome` in the code) must be sent immediately. If it is not, the controller asks again a few slots later.
 - After the first connection packets the light, the once-a-second message and the reports follow. *Unknown:* whether the controller needs the light or the once-a-second message. This firmware sends both.
 - Leaving: the console sends `88 C0`. The controller answers with an item 1 of `3C2` and, 3 or 4 slots later, a disconnect packet. If its batteries are removed, it stops transmitting without one.
@@ -265,7 +319,7 @@ A controller ignored a console that sent zeros in place of the parity. *Unknown:
 
 - The controller waits for the console's offer before it sends anything.
 - An Xbox keeps pairing open for about 20 s.
-- `D3 43` comes from our test console. A controller remembers these two bytes. With arbitrary values it also pairs, but its connections drop after a few seconds. *Unknown:* what they mean, and whether every console sends the same two.
+- `0D D3 43` is the [hopping feedback](#channel-hopping) of our test console. A controller remembers it. With arbitrary values it also pairs, but its connections drop after a few seconds. *Inferred:* because it then computes the wrong channels.
 - After the pairing the controller connects like any other, and remembers this console instead of the last one.
 
 ### Test vectors

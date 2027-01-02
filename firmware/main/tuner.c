@@ -4,7 +4,7 @@
 
 #include <stdlib.h>
 
-#define BIAS_HZ  (-6000)                       /* what modem_rx reads for a controller packet exactly on frequency (simulated) */
+#define BIAS_HZ  0                              /* what modem_rx reads for a controller packet exactly on frequency (simulated) */
 #define CLOSE_HZ 4000
 #define STEP     10                            /* at most at a time, so that the controller can follow */
 

@@ -134,12 +134,18 @@ def unpack(body):
     r.update(zip(STICKS,struct.unpack('<4h',body[4:12])))
     return r
 
+PLACES=4 # Controllers at once.
+def number(word):
+    """The controller's number, from 0. Lines of the first one have none: V, V2, V3, V4."""
+    return int(word[1:] or 1)-1
+
 LOG_LIMIT=50_000_000 # Bytes. After that the reports are left out, about an hour of play.
 
 def monitor(port,log,events,stop,asks):
     """Connects a controller and puts what it says into events until stop is set. THIS TRANSMITS.
 
     log: a new file for every line, or None. asks: queue of lines for the firmware, for example PAIR, OFF or 'V 200 0'.
+    Events of one controller carry its number as 'pad', 0 to 3.
     """
     out=None
     try:
@@ -151,20 +157,21 @@ def monitor(port,log,events,stop,asks):
             emit('status',message='Starting the radio on '+port)
             h.ready()
             h.s.timeout=.01 # So that a vibration command never waits long.
-            h.send('LIVE');spoke=time.monotonic();part=b'';state=0;intact=0;heard=spoke
-            told=None # Why the last controller left, if we know.
-            def link(state,why=''):
-                emit('link',state=state)
+            h.send('LIVE');spoke=time.monotonic();part=b'';states=[0]*PLACES;intact=slots=expected=0;heard=spoke
+            told=[None]*PLACES # Why a controller left, if we know.
+            def link(pad,state,why=''):
+                states[pad]=state;emit('link',pad=pad,state=state);n=states.count(5)
+                if n and state in(0,5):emit('status',message=(why if state==0 else '')+('Connected' if n==1 else f'{n} controllers connected'));return
                 emit('status',message=(why+'Waiting for a controller, press Guide','Pairing open, hold Sync on the controller','Pairing: controller asked, answering',
                                        'Pairing: accepted, waiting for it to connect','Controller asked to connect, welcoming it','Connected')[state])
-            link(0)
+            for pad in range(PLACES):link(pad,0)
             while True:
                 now=time.monotonic()
                 if stop.is_set():h.s.write(b'STOP\n');stop.wait(.05)
                 while not asks.empty():
                     line=asks.get();h.s.write(line.encode()+b'\n');spoke=now;note(ask=line)
-                    if line=='OFF' and state==5:told='Switched off. ';emit('status',message='Switching the controller off')
-                    if line.startswith('V '):emit('rumble',motors=tuple(map(int,line.split()[1:])))
+                    if line=='OFF' and 5 in states:told=['Switched off. ' if k==5 else None for k in states];emit('status',message='Switching the controller off')
+                    if line[0]=='V':emit('rumble',pad=number(line.split()[0]),motors=tuple(map(int,line.split()[1:])))
                 if now-spoke>1:h.s.write(b'\n');spoke=now
                 more=h.s.readline();part+=more
                 if more:heard=now
@@ -172,18 +179,20 @@ def monitor(port,log,events,stop,asks):
                     if now-heard>3:raise RuntimeError('The ESP32 has gone silent')
                     continue
                 line=part.decode('ascii','replace').strip();part=b'';p=line.split()
-                if p and p[0]=='L':note(line=' '.join(p[:3]+['-']+p[4:])) # Without the controller's identifier.
+                kind,pad=(line[0],number(p[0])) if p and p[0][:1] in 'LRIC' and p[0][1:] in('','2','3','4') else (p[0] if p else '',0)
+                if kind=='L':note(line=' '.join(p[:3]+['-']+p[4:])) # Without the controller's identifier.
                 elif line[:1]!='F' and (line[:1]!='R' or not out or out.tell()<LOG_LIMIT):note(line=line)
                 if line in('OK','ERR'):break
-                if p and p[0]=='R':emit('packet',report=unpack(bytes.fromhex(p[3])))
-                elif p and p[0]=='I':emit('item',number=int(p[3][0],16),value=int(p[3][1:],16))
-                elif p and p[0]=='L':
-                    was,state=state,int(p[2]);link(state,(told or {'2':'The controller left. ','3':'Controller lost. '}.get(p[4] if len(p)>4 else '','Controller gone. ')) if was==5 else 'Pairing closed. ' if was else '')
-                    if state!=5:told=None
-                elif p and p[0]=='T':
+                if kind=='R':emit('packet',pad=pad,report=unpack(bytes.fromhex(p[3])))
+                elif kind=='I':emit('item',pad=pad,number=int(p[3][0],16),value=int(p[3][1:],16))
+                elif kind=='L':
+                    was,state=states[pad],int(p[2]);link(pad,state,(told[pad] or {'2':'The controller left. ','3':'Controller lost. '}.get(p[4] if len(p)>4 else '','Controller gone. ')) if was==5 else 'Pairing closed. ' if was else '')
+                    if state!=5:told[pad]=None
+                elif kind=='T':
                     n=int(p[7]) # intact so far
-                    emit('counts',slots=int(p[1]),found=int(p[5]),intact=n,fixed=int(p[9]))
-                    if state==5 and n>intact:emit('packet',report=None)
+                    expected+=(int(p[1])-slots)*max(1,states.count(5));slots=int(p[1]) # One packet from each controller in every slot.
+                    emit('counts',slots=slots,expected=expected,found=int(p[5]),intact=n,fixed=int(p[9]))
+                    if 5 in states and n>intact:emit('packet',report=None)
                     intact=n
             if line=='ERR':raise RuntimeError('The ESP32 refused to start')
             if not stop.is_set():emit('link',state=-1);emit('status',message='Not sending: the ESP32 stopped')
