@@ -10,6 +10,7 @@
 #define CONSOLE_A       511u
 #define CONSOLE_B       479u
 #define SECTION_BYTES   10u
+#define PLACES          4u                     /* controllers at once, each with its own section and time */
 /* The console sends plain carrier around its packets. */
 #define CONSOLE_LEAD    23u
 #define CONSOLE_TAIL    7u
@@ -18,8 +19,9 @@
 typedef struct {
     uint32_t word;                             /* symbols 92-110, the hop register */
     uint32_t slot;                             /* symbols 75-76 repeat over three slots */
-    bool pairing, linked;                      /* symbols 78 and 84 */
-    uint8_t section[SECTION_BYTES];            /* the first section, before the fixed pattern is put on it */
+    bool pairing;                              /* symbol 78 */
+    uint8_t free;                              /* symbols 82-84: the first free place, PLACES if there is none */
+    uint8_t sections[PLACES][SECTION_BYTES];   /* before the fixed pattern is put on them. Zeros at the start: empty, sent as 7F C0 */
 } console_t;
 
 uint32_t console_step(uint32_t word);          /* the register one slot later */

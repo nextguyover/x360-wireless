@@ -12,7 +12,7 @@
 #define CONTROLLER_END    328u                 /* the symbols after this are weak */
 #define CONTROLLER_BITS   (CONTROLLER_END - CONTROLLER_FIRST)
 
-typedef enum { FRAME_OTHER, FRAME_FILLER, FRAME_REPORT } frame_kind_t;
+typedef enum { FRAME_OTHER, FRAME_FILLER, FRAME_REPORT, FRAME_CHATPAD } frame_kind_t;
 
 /* Values of type when kind is FRAME_OTHER. */
 #define TYPE_REQUEST  0x90u                    /* opening 6 */
@@ -20,10 +20,13 @@ typedef enum { FRAME_OTHER, FRAME_FILLER, FRAME_REPORT } frame_kind_t;
 #define TYPE_JOIN     0x91u                    /* opening 15 */
 #define TYPE_GOODBYE  0xd5u                    /* opening 15 */
 
+#define CHATPAD_FIRST 18u                      /* in the body of a chatpad's packet: its five bytes */
+#define CHATPAD_BYTES 5u
+
 typedef struct {
     uint8_t raw[41];                           /* symbols 0-327. The first 28 are not looked at and stay 0 */
     uint8_t kind, opening, type;               /* type: symbols 88-95, opening: 60-63 */
-    uint8_t body[20];                          /* symbols 96-255 without their mask */
+    uint8_t body[23];                          /* symbols 96-279 without their mask */
     uint8_t wrong;                             /* symbols that differ where the contents are known */
     uint8_t fixed;                             /* bytes repaired with the packet's own parity */
     bool intact;                               /* the parity fits, if need be after the repair */

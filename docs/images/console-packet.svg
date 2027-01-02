@@ -8,7 +8,7 @@
 <text x="97.5701" y="115" font-size="14" fill="#eff7fa" text-anchor="middle" font-weight="700" >Preamble</text>
 <text x="97.5701" y="134" font-size="12" fill="#a4bac9" text-anchor="middle" font-weight="400" >0–31</text>
 <rect x="155.14" y="90" width="125.607" height="58" rx="3" fill="#7fbaff2b" stroke="#7fbaff" />
-<text x="217.944" y="115" font-size="14" fill="#eff7fa" text-anchor="middle" font-weight="700" >Sync word</text>
+<text x="217.944" y="115" font-size="14" fill="#eff7fa" text-anchor="middle" font-weight="700" >Sync, console</text>
 <text x="217.944" y="134" font-size="12" fill="#a4bac9" text-anchor="middle" font-weight="400" >32–74</text>
 <rect x="280.748" y="90" width="146.542" height="58" rx="3" fill="#6fedbb2b" stroke="#6fedbb" />
 <text x="354.019" y="115" font-size="14" fill="#eff7fa" text-anchor="middle" font-weight="700" >Header</text>
@@ -42,11 +42,11 @@
 <text x="329.438" y="221" font-size="14" fill="#eff7fa" text-anchor="middle" font-weight="700" >Pairing</text>
 <text x="329.438" y="240" font-size="12" fill="#a4bac9" text-anchor="middle" font-weight="400" >78</text>
 <rect x="392.36" y="196" width="113.258" height="58" rx="3" fill="#a4bac92b" stroke="#a4bac9" />
-<text x="448.989" y="221" font-size="14" fill="#eff7fa" text-anchor="middle" font-weight="700" >01100</text>
-<text x="448.989" y="240" font-size="12" fill="#a4bac9" text-anchor="middle" font-weight="400" >79–83</text>
+<text x="448.989" y="221" font-size="14" fill="#eff7fa" text-anchor="middle" font-weight="700" >011</text>
+<text x="448.989" y="240" font-size="12" fill="#a4bac9" text-anchor="middle" font-weight="400" >79–81</text>
 <rect x="505.618" y="196" width="113.258" height="58" rx="3" fill="#6fedbb2b" stroke="#6fedbb" />
-<text x="562.247" y="221" font-size="14" fill="#eff7fa" text-anchor="middle" font-weight="700" >Linked</text>
-<text x="562.247" y="240" font-size="12" fill="#a4bac9" text-anchor="middle" font-weight="400" >84</text>
+<text x="562.247" y="221" font-size="14" fill="#eff7fa" text-anchor="middle" font-weight="700" >Free</text>
+<text x="562.247" y="240" font-size="12" fill="#a4bac9" text-anchor="middle" font-weight="400" >82–84</text>
 <rect x="618.876" y="196" width="188.764" height="58" rx="3" fill="#6fedbb2b" stroke="#6fedbb" />
 <text x="713.258" y="221" font-size="14" fill="#eff7fa" text-anchor="middle" font-weight="700" >Substitutes</text>
 <text x="713.258" y="240" font-size="12" fill="#a4bac9" text-anchor="middle" font-weight="400" >85–91</text>
@@ -55,9 +55,9 @@
 <text x="983.82" y="240" font-size="12" fill="#a4bac9" text-anchor="middle" font-weight="400" >92–110</text>
 <text x="40" y="280" font-size="13" fill="#a4bac9" text-anchor="start" font-weight="400" >Slot: 10, 01, 00 in turn</text>
 <text x="262" y="280" font-size="13" fill="#a4bac9" text-anchor="start" font-weight="400" >0 = A, 1 = B</text>
-<text x="470" y="280" font-size="13" fill="#a4bac9" text-anchor="start" font-weight="400" >1 = a controller is connected</text>
+<text x="470" y="280" font-size="13" fill="#a4bac9" text-anchor="start" font-weight="400" >the first free place for a controller, 0 to 4</text>
 <text x="1160" y="280" font-size="13" fill="#a4bac9" text-anchor="end" font-weight="400" >low 7 bits mod 41 = channel of this A</text>
-<text x="40" y="330" font-size="15" fill="#eff7fa" text-anchor="start" font-weight="700" >A section: ten bytes, one per controller (sections 2 to 4 were empty in all recordings)</text>
+<text x="40" y="330" font-size="15" fill="#eff7fa" text-anchor="start" font-weight="700" >A section: ten bytes, one per controller</text>
 <rect x="40" y="348" width="134.94" height="58" rx="3" fill="#ffcc772b" stroke="#ffcc77" />
 <text x="107.47" y="373" font-size="14" fill="#eff7fa" text-anchor="middle" font-weight="700" >ACK bit</text>
 <text x="107.47" y="392" font-size="12" fill="#a4bac9" text-anchor="middle" font-weight="400" >top bit of byte 0</text>

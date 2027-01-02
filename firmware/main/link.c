@@ -22,13 +22,14 @@
  * controller pairs, but its connections break after seconds. */
 uint8_t link_offer[3] = {0x0d, 0xd3, 0x43};
 
-/* Section 1 as whole bytes. The first two name the message. */
-static void say(console_t *c, uint8_t first, uint8_t second, const uint8_t *bytes, unsigned n)
+/* The section of the link's place. The first two bytes name the message. */
+static void IRAM_ATTR say(const link_t *l, console_t *c, uint8_t first, uint8_t second, const uint8_t *bytes, unsigned n)
 {
-    memset(c->section, 0, sizeof c->section);
-    c->section[0] = first;
-    c->section[1] = second;
-    if (n) memcpy(c->section + 2, bytes, n);
+    uint8_t *const to = c->sections[l->place];
+    memset(to, 0, SECTION_BYTES);
+    to[0] = first;
+    to[1] = second;
+    if (n) memcpy(to + 2, bytes, n);
 }
 
 #define HEARD           0x80u                  /* symbol 111, set in the first byte */
@@ -55,10 +56,12 @@ static void IRAM_ATTR idle(link_t *l, console_t *c, link_state_t state)
     l->step = l->missed = 0;
     l->confirmed = l->off = false;
     l->motors[0] = l->motors[1] = l->quiet = 0;
+    l->chat = l->mods = 0;
+    l->awake = false;
     c->pairing = state == LINK_OPEN;
-    c->linked = false;
-    if (state == LINK_OPEN) say(c, 0x2f, 0xc0, link_offer, sizeof link_offer);
-    else say(c, SAY_EMPTY, NULL, 0);
+    c->free = l->place;
+    if (state == LINK_OPEN) say(l, c, 0x2f, 0xc0, link_offer, sizeof link_offer);
+    else say(l, c, SAY_EMPTY, NULL, 0);
 }
 
 void link_start(link_t *l, console_t *c, bool open, const uint8_t *mine)
@@ -103,10 +106,10 @@ static bool is(const frame_t *f, unsigned opening, unsigned type)
 
 #if HOST_CONNECT
 /* The code, then the last four bytes of the identifier the controller has just sent. */
-static void IRAM_ATTR address(console_t *c, uint8_t first, uint8_t code, const uint8_t *mine)
+static void IRAM_ATTR address(const link_t *l, console_t *c, uint8_t first, uint8_t code, const uint8_t *mine)
 {
     const uint8_t b[5] = {code, mine[4], mine[5], mine[6], mine[7]};
-    say(c, first, 0xc0, b, sizeof b);
+    say(l, c, first, 0xc0, b, sizeof b);
 }
 
 /* A controller has gone. */
@@ -117,13 +120,51 @@ static void IRAM_ATTR gone(link_t *l, console_t *c, link_end_t why)
     else l->end = why;
 }
 
+/* ---------- the chatpad ---------- */
+
+/* It asks to be started (F0 03), and sends keys only after that. The order is that of a real console; what the second and the
+ * third message ask for is not known. */
+#define CHAT_WAKE   1u                         /* repeated until it answers F0 04 */
+#define CHAT_SECOND 2u
+#define CHAT_THIRD  4u
+#define CHAT_MODS   8u                         /* the lights of Shift, green and orange */
+#define CHAT_PEOPLE 16u
+
+static void IRAM_ATTR chat_hear(link_t *l, const uint8_t *b)
+{
+    if (b[0] == 0xf0) {
+        if (b[1] == 3u) {
+            l->chat = CHAT_WAKE;
+            l->awake = false;
+        } else if (!l->awake) {
+            l->chat = CHAT_SECOND | CHAT_THIRD | CHAT_MODS | CHAT_PEOPLE;
+            l->awake = true;
+        }
+    } else if (b[0] == 0) {
+        const uint8_t news = l->mods ^ b[1];
+        if (news & 7u) l->chat |= CHAT_MODS;
+        if (news & 8u) l->chat |= CHAT_PEOPLE;
+        l->mods = b[1];
+    }
+}
+
+/* The next message for it, or 0. */
+static uint8_t IRAM_ATTR chat_next(link_t *l)
+{
+    if (l->step % 8u || !l->chat) return 0;
+    if (l->chat & CHAT_WAKE) return l->step % 16u ? 0 : 0x1b;
+    const uint8_t one = l->chat & (uint8_t)-l->chat;
+    l->chat ^= one;
+    return one == CHAT_SECOND ? 0x1d : one == CHAT_THIRD ? 0x18 : one == CHAT_MODS ? 0x10u | (l->mods & 7u) : l->mods & 8u ? 0x0b : 0x03;
+}
+
 static void IRAM_ATTR converse(link_t *l, console_t *c, const frame_t *f)
 {
     if (l->learn && l->state == LINK_OPEN && is(f, 6, TYPE_REQUEST)) {
         memcpy(l->mine, f->body, sizeof l->mine);
         l->pairs = (uint8_t)link_remember(l->paired, l->pairs, l->mine);
     }
-    /* A second paired controller has to wait until the first one has gone. */
+    /* Another controller than the one that is here has to take another place. */
     if (is(f, 15, TYPE_JOIN) && l->state != LINK_JOINING && l->state != LINK_CONNECTED &&
         paired((const uint8_t (*)[8])l->paired, l->pairs, f->body)) memcpy(l->mine, f->body, sizeof l->mine);
     const bool mine = l->pairs && f && f->intact && !memcmp(f->body, l->mine, sizeof l->mine);
@@ -136,7 +177,7 @@ static void IRAM_ATTR converse(link_t *l, console_t *c, const frame_t *f)
         idle(l, c, LINK_JOINING);
         l->learn = false;
         l->joins++;
-        address(c, 0x6f, 0xbb, l->mine);       /* the welcome has to be in the very next slot */
+        address(l, c, 0x6f, 0xbb, l->mine);       /* the welcome has to be in the very next slot */
         return;
     }
     l->step++;
@@ -153,13 +194,13 @@ static void IRAM_ATTR converse(link_t *l, console_t *c, const frame_t *f)
         if (mine && is(f, 6, TYPE_SECOND)) {
             l->state = LINK_ACCEPTED;
             l->step = 0;
-            say(c, SAY_EMPTY, NULL, 0);
+            say(l, c, SAY_EMPTY, NULL, 0);
         } else if (l->stay && l->step >= STUCK_SLOTS) idle(l, c, LINK_OPEN);
-        else address(c, 0x2f, 0xbc, l->mine);  /* until the controller goes on */
+        else address(l, c, 0x2f, 0xbc, l->mine);  /* until the controller goes on */
         break;
     case LINK_ACCEPTED:
         if (l->stay && l->step >= ACCEPTED_SLOTS) idle(l, c, LINK_CLOSED);
-        else say(c, HEARD | 0x7f, 0xc0, NULL, 0);
+        else say(l, c, HEARD | 0x7f, 0xc0, NULL, 0);
         break;
     case LINK_JOINING:
         l->state = LINK_CONNECTED;
@@ -175,17 +216,20 @@ static void IRAM_ATTR converse(link_t *l, console_t *c, const frame_t *f)
             gone(l, c, END_LOST);
             break;
         }
-        c->linked = true;
+        c->free = (uint8_t)(l->place + 1u);
+        if (f && f->intact && f->kind == FRAME_CHATPAD) chat_hear(l, f->body + CHATPAD_FIRST);
+        uint8_t chat;
         /* Times as after the real console's welcome. A cleared ACK bit makes the controller send its state again. */
-        if (l->confirmed && l->step == 65u) say(c, heard | 0x08, 0x42, NULL, 0);          /* light of player 1 */
+        if (l->confirmed && l->step == 65u) say(l, c, heard | 0x08, (uint8_t)(0x42u + l->place), NULL, 0);     /* light of players 1 to 4 */
         else if (l->confirmed && l->step >= 84u && (l->step - 84u) % 125u == 0)            /* once a second */
-            say(c, heard | 0x0c, (l->step - 84u) / 125u & 1u ? 0x1f : 0x1e, NULL, 0);
-        else if (l->confirmed && l->off && l->step % 25u == 0) say(c, heard | 0x08, 0xc0, NULL, 0);
+            say(l, c, heard | 0x0c, (l->step - 84u) / 125u & 1u ? 0x1f : 0x1e, NULL, 0);
+        else if (l->confirmed && l->off && l->step % 25u == 0) say(l, c, heard | 0x08, 0xc0, NULL, 0);
+        else if (l->confirmed && l->step > 65u && (chat = chat_next(l))) say(l, c, heard | 0x0c, chat, NULL, 0);
         else if (l->confirmed && l->step > 65u && l->step % 2u && (l->motors[0] || l->motors[1] || l->quiet)) {
             const uint8_t b[3] = {0, l->motors[0], l->motors[1]};
             if (!l->motors[0] && !l->motors[1]) l->quiet--;
-            say(c, heard | 0x1f, 0xc0, b, sizeof b);
-        } else say(c, (l->step > 1u ? heard : 0u) | 0x0f, 0xc0, NULL, 0);   /* the first one is always without */
+            say(l, c, heard | 0x1f, 0xc0, b, sizeof b);
+        } else say(l, c, (l->step > 1u ? heard : 0u) | 0x0f, 0xc0, NULL, 0);   /* the first one is always without */
         break;
     default:
         break;
@@ -204,4 +248,98 @@ void IRAM_ATTR link_slot(link_t *l, console_t *c, const frame_t *f)
     (void)c;
 #endif
     if (is(f, 6, TYPE_REQUEST)) l->end = END_REQUEST;
+}
+
+/* ---------- four at once ---------- */
+
+/* The place a new controller takes: the one where pairing has begun, or else the first free one. PLACES if there is none. */
+static unsigned IRAM_ATTR free_place(const links_t *s)
+{
+    for (unsigned k = 0; k < s->places; k++)
+        if (s->at[k].state == LINK_ANSWER || s->at[k].state == LINK_ACCEPTED) return k;
+    for (unsigned k = 0; k < s->places; k++)
+        if (s->at[k].state < LINK_JOINING) return k;
+    return PLACES;
+}
+
+/* What the header says about all of them together. */
+static void IRAM_ATTR header(const links_t *s, console_t *c)
+{
+    c->pairing = false;
+    for (unsigned k = 0; k < s->places; k++) c->pairing |= s->at[k].state == LINK_OPEN;
+    c->free = (uint8_t)free_place(s);
+}
+
+void links_start(links_t *s, console_t *c, bool open, const uint8_t *mine)
+{
+    memset(s, 0, sizeof *s);
+    s->places = 1;
+    link_start(&s->at[0], c, open, mine);
+}
+
+void links_live(links_t *s, console_t *c, const uint8_t (*paired)[8], unsigned pairs)
+{
+    memset(s, 0, sizeof *s);
+    s->places = PLACES;
+    for (unsigned k = 0; k < PLACES; k++) {
+        link_live(&s->at[k], c, paired, pairs);
+        s->at[k].place = (uint8_t)k;
+        say(&s->at[k], c, SAY_EMPTY, NULL, 0);
+    }
+    header(s, c);
+}
+
+unsigned IRAM_ATTR links_listen(const links_t *s)
+{
+    unsigned mask = 0;
+    for (unsigned k = 0; k < s->places; k++)
+        if (s->at[k].state > LINK_OPEN) mask |= 1u << k;
+    const unsigned k = free_place(s);
+    return k < PLACES ? mask | 1u << k : mask;
+}
+
+void IRAM_ATTR links_pair(links_t *s, console_t *c)
+{
+    const unsigned k = free_place(s);
+    if (k < PLACES) link_pair(&s->at[k], c);
+    header(s, c);
+}
+
+void IRAM_ATTR links_slot(links_t *s, console_t *c, const frame_t *const heard[PLACES])
+{
+    const unsigned listened = links_listen(s);
+    for (unsigned k = 0; k < s->places; k++) {
+        link_t *const l = &s->at[k];
+        if (!(listened >> k & 1u)) continue;
+        const unsigned joins = l->joins, pairs = l->pairs;
+        link_slot(l, c, heard[k]);
+        for (unsigned j = 0; j < s->places; j++) {
+            link_t *const o = &s->at[j];
+            if (j == k) continue;
+            /* All know the same controllers. */
+            if (l->pairs != pairs || l->state == LINK_ANSWER) {
+                memcpy(o->paired, l->paired, sizeof o->paired);
+                o->pairs = l->pairs;
+            }
+            /* It was switched off and on again before its old place was given up. */
+            if (l->joins != joins && o->state >= LINK_JOINING && !memcmp(o->mine, l->mine, sizeof l->mine)) {
+                o->left = END_LOST;
+                idle(o, c, LINK_CLOSED);
+            }
+        }
+    }
+    /* The offer moves along when an earlier place becomes free. */
+    const unsigned k = free_place(s);
+    for (unsigned j = 0; j < s->places; j++) {
+        link_t *const o = &s->at[j];
+        if (o->state != LINK_OPEN || j == k) continue;
+        const unsigned step = o->step;
+        idle(o, c, LINK_CLOSED);
+        o->learn = false;
+        if (k < PLACES && s->at[k].state == LINK_CLOSED) {
+            link_pair(&s->at[k], c);
+            s->at[k].step = step;
+        }
+    }
+    header(s, c);
 }
