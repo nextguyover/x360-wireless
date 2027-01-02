@@ -43,7 +43,7 @@ Everything here was reverse engineered with one console and one controller, and 
 
 1. Get an **ESP32 DevKit V1**: the original ESP32 with 4 MB of flash, not an S2, S3, C3 or C6.
 2. Download the `.bin` file from the latest release and [flash it](firmware/README.md#flash).
-3. On Windows, install the ViGEmBus driver and start [Gamepad Bridge](pc/README.md).
+3. On Windows, install the ViGEmBus driver and start [Gamepad Bridge](pc/README.md). It also runs on [Linux](pc/README.md#linux).
 4. Click **Pair** and hold the Sync button on the controller.
 
 ## Repository contents
@@ -51,7 +51,7 @@ Everything here was reverse engineered with one console and one controller, and 
 | Folder | Contents |
 |---|---|
 | [`firmware/`](firmware/README.md) | Source of the ESP32 firmware, how it works, how to flash and build it |
-| [`pc/`](pc/README.md) | Gamepad Bridge for Windows, a viewer for the inputs, serial tools |
+| [`pc/`](pc/README.md) | Gamepad Bridge for Windows and Linux, a viewer for the inputs, serial tools |
 | [`reference/`](reference/x360_protocol.py) | The protocol in plain Python |
 | [`tests/`](tests) | Firmware against reference, and Gamepad Bridge and the viewer against a simulated ESP32. No hardware needed |
 

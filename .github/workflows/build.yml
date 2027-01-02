@@ -22,6 +22,7 @@ jobs:
             run: |
               python tests/test_firmware.py
               python tests/test_link.py
+              python tests/test_linux.py
           - os: windows-latest
             run: |
               python tests/test_gamepad.py

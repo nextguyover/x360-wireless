@@ -2,15 +2,19 @@
 # Copyright (C) 2026 nextguyover
 """Use a wireless Xbox 360 controller on a PC, through the ESP32. THE ESP32 TRANSMITS while this runs.
 
-gamepad.py [--port COM7]      Windows, with the ViGEmBus driver. See pc/README.md.
+gamepad.py [--port COM7]      Windows with the ViGEmBus driver, or Linux. See pc/README.md.
 """
-import argparse,json,queue,threading,time
-import tkinter as tk
-from tkinter import messagebox
+import argparse,json,queue,signal,sys,threading,time
+try:
+    import tkinter as tk
+    from tkinter import messagebox
+except ImportError:tk=messagebox=None # Then only --no-window works.
 from collections import deque
 from datetime import datetime
 from pathlib import Path
-import link,virtual_pad
+import link
+if sys.platform=='linux':import virtual_pad_linux as virtual_pad
+else:import virtual_pad
 from virtual_pad import NEUTRAL,encode
 
 SILENCE=1. # Seconds without a word from the ESP32 until everything is released. It speaks five times a second.
@@ -125,7 +129,7 @@ def words(report):
     return '  '.join(out) or 'Nothing pressed','Sticks   %+d %+d   /   %+d %+d'%tuple(sticks)
 
 class App:
-    def __init__(self,root,output,port=None,make=virtual_pad.Pad,monitor=None,check=virtual_pad.Pad.check,look=link.find,present=link.ports,sure=messagebox.askyesno,logs=None):
+    def __init__(self,root,output,port=None,make=virtual_pad.Pad,monitor=None,check=virtual_pad.Pad.check,look=link.find,present=link.ports,sure=messagebox and messagebox.askyesno,logs=None):
         self.root,self.output,self.port,self.make,self.monitor,self.check,self.look,self.present,self.sure=root,output,port,make,monitor,check,look,present,sure
         self.settings=output/'gamepad.json';self.bridge=None;self.found=queue.Queue();self.busy=False;self.problem='';self.lost=None;self.closing=False;self.note=('',0);self.logs=logs;self.adding=None
         root.title('Gamepad Bridge');root.configure(bg=BG);root.resizable(False,False);root.protocol('WM_DELETE_WINDOW',self.close)
@@ -208,9 +212,46 @@ class App:
         self.buttons['Stop'].config(text='Stop' if b or self.adding else 'Start')
         self.root.after(50,self.tick)
 
+def no_window(output,port=None,logs=None,make=virtual_pad.Pad,check=virtual_pad.Pad.check,monitor=None,say=lambda text:print(text,flush=True)):
+    """Gamepad Bridge in a terminal or as a service. Enter opens pairing. Ends with Ctrl+C or SIGTERM, and waits for the ESP32 if it is unplugged."""
+    settings=output/'gamepad.json';bridge=None;told=''
+    def tell(text):
+        nonlocal told
+        if text!=told:say(text);told=text
+    def end(*_):raise KeyboardInterrupt
+    signal.signal(signal.SIGTERM,end)
+    def enter():
+        for _ in sys.stdin:
+            if bridge:bridge.asks.put('PAIR')
+    if sys.stdin:threading.Thread(target=enter,daemon=True).start()
+    try:
+        check()
+        while True:
+            try:saved=json.loads(settings.read_text())['port']
+            except(OSError,ValueError,KeyError,TypeError):saved=None
+            try:found=port or link.find(saved)
+            except RuntimeError as exc:tell(str(exc));time.sleep(2);continue
+            output.mkdir(parents=True,exist_ok=True);settings.write_text(json.dumps(dict(port=found)))
+            bridge=Bridge(found,logs and logs/datetime.now().strftime('%Y%m%d-%H%M%S-%f.jsonl'),make,monitor)
+            while not bridge.ended:
+                if not bridge.events.empty():time.sleep(.01);continue # First all that belongs together.
+                on=bridge.connected;error=next((s.error for s in bridge.slots if s.error),'')
+                tell(error or bridge.message+(' ('+', '.join(str(s.number+1) for s in on)+')' if on else ''));time.sleep(.1)
+            tell(bridge.error or bridge.message);bridge.close();bridge=None;time.sleep(2)
+    except KeyboardInterrupt:pass
+    finally:
+        if bridge:bridge.close()
+    tell('Stopped')
+
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--port',help='for example COM7. Without it, the program looks for the ESP32')
     p.add_argument('--log',type=Path,metavar='FOLDER',help='keep a log of every run there')
+    p.add_argument('--no-window',action='store_true',help='run in the terminal, for example on a PC without a desktop. Enter opens pairing')
     a=p.parse_args()
+    if a.no_window:
+        try:no_window(link.HOME,a.port,a.log)
+        except virtual_pad.NoDriver as exc:sys.exit(str(exc))
+        sys.exit()
+    if not tk:sys.exit('Python has no tkinter here. Install it (python3-tk), or use --no-window')
     root=tk.Tk();App(root,link.HOME,a.port,logs=a.log);root.mainloop()

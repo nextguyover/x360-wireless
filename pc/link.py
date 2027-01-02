@@ -17,10 +17,24 @@ BUTTON_BITS=((0,0x80,'RS'),(0,0x40,'LS'),(0,0x20,'Back'),(0,0x10,'Start'),(0,0x0
 # The pattern that lies over the controller's bytes 12 to 31. See README.md, "The fixed pattern".
 MASK=bytes.fromhex('CD215D8865BD44EF3485762196F513BCD215D886')
 
+class Port(serial.Serial):
+    """Reads lines in whole pieces. The readline() of pyserial asks the system for every single byte."""
+    kept=b''
+    def readline(self):
+        """A line, or what there is of it after the timeout."""
+        while b'\n' not in self.kept:
+            more=self.read(max(1,self.in_waiting))
+            if not more:break
+            self.kept+=more
+        line,end,self.kept=self.kept.partition(b'\n')
+        return line+end
+    def reset_input_buffer(self):
+        super().reset_input_buffer();self.kept=b''
+
 class Host:
     """The serial port with the firmware behind it."""
     def __init__(self,port):
-        self.s=serial.Serial(baudrate=921600,timeout=.1);self.s.port=port
+        self.s=Port(baudrate=921600,timeout=.1);self.s.port=port
         self.s.dtr=self.s.rts=False # Both released, so that the board keeps running.
         self.s.open()
         if hasattr(self.s,'set_buffer_size'):self.s.set_buffer_size(rx_size=1<<18)
