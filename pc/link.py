@@ -179,7 +179,7 @@ def monitor(port,log,events,stop,asks):
                     if now-heard>3:raise RuntimeError('The ESP32 has gone silent')
                     continue
                 line=part.decode('ascii','replace').strip();part=b'';p=line.split()
-                kind,pad=(line[0],number(p[0])) if p and p[0][:1] in 'LRI' and p[0][1:] in('','2','3','4') else (p[0] if p else '',0)
+                kind,pad=(line[0],number(p[0])) if p and p[0][:1] in 'LRIC' and p[0][1:] in('','2','3','4') else (p[0] if p else '',0)
                 if kind=='L':note(line=' '.join(p[:3]+['-']+p[4:])) # Without the controller's identifier.
                 elif line[:1]!='F' and (line[:1]!='R' or not out or out.tell()<LOG_LIMIT):note(line=line)
                 if line in('OK','ERR'):break

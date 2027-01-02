@@ -2,7 +2,7 @@
 # Copyright (C) 2026 nextguyover
 """The firmware's portable parts, compiled for the PC and compared with reference/x360_protocol.py. Simulation only: no board, no radio.
 
-test_firmware.py [bits|signal|controller|repair|link|live|four|tuner|led]   one part, or all in parallel. Needs gcc and numpy.
+test_firmware.py [bits|signal|controller|repair|link|live|four|chatpad|tuner|led]   one part, or all in parallel. Needs gcc and numpy.
 """
 from pathlib import Path
 import ctypes as ct,functools,random,subprocess,sys,tempfile
@@ -18,8 +18,8 @@ class Rx(ct.Structure):_fields_=[(k,ct.c_int) for k in('found','start','sync_err
 class Console(ct.Structure):
     _fields_=[('word',ct.c_uint32),('slot',ct.c_uint32),('pairing',ct.c_bool),('free',ct.c_uint8),('sections',ct.c_uint8*10*4)]
     section=property(lambda s:s.sections[0]);linked=property(lambda s:s.free==1) # With one controller.
-class Frame(ct.Structure):_fields_=[('raw',ct.c_uint8*41),('kind',ct.c_uint8),('opening',ct.c_uint8),('type',ct.c_uint8),('body',ct.c_uint8*20),('wrong',ct.c_uint8),('fixed',ct.c_uint8),('intact',ct.c_bool)]
-class Link(ct.Structure):_fields_=[('state',ct.c_int),('place',ct.c_uint8),('end',ct.c_int),('left',ct.c_int),*[(k,ct.c_bool) for k in('connect','stay','learn','confirmed','off')],('mine',ct.c_uint8*8),('motors',ct.c_uint8*2),('quiet',ct.c_uint8),('step',ct.c_uint),('missed',ct.c_uint),('joins',ct.c_uint),('pairs',ct.c_uint8),('paired',ct.c_uint8*8*8)]
+class Frame(ct.Structure):_fields_=[('raw',ct.c_uint8*41),('kind',ct.c_uint8),('opening',ct.c_uint8),('type',ct.c_uint8),('body',ct.c_uint8*23),('wrong',ct.c_uint8),('fixed',ct.c_uint8),('intact',ct.c_bool)]
+class Link(ct.Structure):_fields_=[('state',ct.c_int),('place',ct.c_uint8),('end',ct.c_int),('left',ct.c_int),*[(k,ct.c_bool) for k in('connect','stay','learn','confirmed','off')],('mine',ct.c_uint8*8),('motors',ct.c_uint8*2),('quiet',ct.c_uint8),('chat',ct.c_uint8),('mods',ct.c_uint8),('awake',ct.c_bool),('step',ct.c_uint),('missed',ct.c_uint),('joins',ct.c_uint),('pairs',ct.c_uint8),('paired',ct.c_uint8*8*8)]
 class Links(ct.Structure):_fields_=[('places',ct.c_uint),('at',Link*4)]
 class Tuner(ct.Structure):_fields_=[('trim',ct.c_int),('home',ct.c_int),('learned',ct.c_bool),('fixed',ct.c_bool),('before',ct.c_int),('moved',ct.c_int),('waited',ct.c_uint)]
 CLOSED,OPEN,ANSWER,ACCEPTED,JOINING,CONNECTED=range(6)
@@ -127,12 +127,12 @@ def test_signal(count=60):
 
 @functools.lru_cache(None)
 def coded(body,opening,type_,middle):
-    s=x.CONTROLLER_OPENING+opening+middle+type_+x.cover(x.spell(body+bytes(3)),0)
+    s=x.CONTROLLER_OPENING+opening+middle+type_+x.cover(x.spell(body.ljust(23,b'\0')),0)
     return s+x.parity(s,x.CONTROLLER)
 def frame(body=b'',opening='0001',type_='00101000',middle='0'*24):
     """Controller packet. Random symbols after its end: a run of zeros would shift the frequency estimate."""
     body=body.ljust(20,b'\0')
-    assert len(body)==20
+    assert len(body) in(20,23)
     s=coded(body,opening,type_,middle)+f'{random.getrandbits(13):013b}'
     assert len(s)==341
     return s
@@ -412,6 +412,33 @@ def test_four():
     assert bytes(c.sections[0][:2])==b'\x2f\xc0' and bytes(c.sections[2][:2])==b'\x7f\xc0' and c.pairing and c.free==0 and l.at[0].step>120
     print('Four at once passed:',done,'of 60 rounds in which four controllers pair one after the other with 5% loss each way')
 
+def test_chatpad():
+    """A chatpad is started when it asks, its lights follow its keys, and the rest of the traffic goes on."""
+    lib=build(1);random.seed(11)
+    chat=lambda *b:frame(bytes(18)+bytes(b),opening='0010',type_='00111011',middle='0'*8+'1111'+'0'*12)
+    f=decoded(lib,chat(0,1,0x37,0x36,0)[28:328])
+    assert (f.kind,f.intact,f.wrong,bytes(f.body[18:]))==(3,True,0,bytes([0,1,0x37,0x36,0]))
+    l,c=Link(),Console();lib.link_live(ct.byref(l),ct.byref(c),MINE+bytes(56),1)
+    def slot(s):lib.link_slot(ct.byref(l),ct.byref(c),read(lib,s));return bytes(c.section)
+    def told(n,first=None):return [v[1] for v in(slot(first if first and not k else filler()) for k in range(n)) if v[0]&127==0x0c and v[1] not in(0x1e,0x1f)]
+    def connect():
+        slot(join())
+        for _ in range(70):slot(filler())
+        assert l.state==CONNECTED and l.confirmed
+    connect();assert not told(300) # Nothing for a controller without one.
+    t=told(64,chat(0xf0,3,0,1,1));assert t==[0x1b]*4,t # Until it answers.
+    assert told(64,chat(0xf0,4,0,2,2))==[0x1d,0x18,0x10,0x03] and not told(300)
+    for mods,say in((1,0x11),(0,0x10),(2,0x12),(0,0x10),(4,0x14),(0,0x10),(8,0x0b),(0,0x03)):
+        assert told(20,chat(0,mods,0,0,0))==[say],mods
+    assert not told(50,chat(0,0,0x37,0,0))+told(50,chat(0xf0,4,0x80,3,3))
+    # Once a second the console's signal, also while a chatpad is used and the motors run.
+    lib.link_motors(ct.byref(l),9,9);said=[slot(chat(0,k//40%2,0,0,0)) for k in range(1000)]
+    assert sum(v[1] in(0x1e,0x1f) and v[0]&127==0x0c for v in said)==8 and sum(v[0]&127==0x1f for v in said)>450 and all(v[0]&128 for v in said)
+    # One that was started before is taken over, and a new connection begins again.
+    for _ in range(125):slot(None)
+    assert l.state==CLOSED and not l.awake;connect();assert told(64,chat(0xf0,4,0,2,2))==[0x1d,0x18,0x10,0x03]
+    print('Chatpad passed: started on request, four lights, nothing said without one')
+
 def test_tuner():
     """Boards that are off by up to 25 millionths find the controller, sit on it and remember it."""
     lib=build(1);random.seed(8);tries=[];ends=[]
@@ -447,7 +474,7 @@ def test_led():
     saved=see(4,1000);assert set(saved)=={0,255} and flashes(saved)==3 and saved[0]==0 and saved[-1]==255
     print('Light passed: off, slow blink, fade, steady, three flashes')
 
-PARTS=dict(bits=test_bits,signal=test_signal,controller=test_controller,repair=test_repair,link=test_link,live=test_live,four=test_four,tuner=test_tuner,led=test_led)
+PARTS=dict(bits=test_bits,signal=test_signal,controller=test_controller,repair=test_repair,link=test_link,live=test_live,four=test_four,chatpad=test_chatpad,tuner=test_tuner,led=test_led)
 if __name__=='__main__':
     if len(sys.argv)>1:PARTS[sys.argv[1]]()
     else:

@@ -31,7 +31,8 @@ See [Reverse Engineering](docs/reverse-engineering.md) for a full technical brea
 | Pairing with the Sync button | ✅ | |
 | Avoiding channels with interference | ❌ | See [Channel hopping](#channel-hopping) |
 | Several controllers at once | ⚠️ | Up to four. So far tested with a second ESP32 that plays four controllers, not with real ones. Their times and messages are from a real console, see [One slot](#one-slot) |
-| Chatpad and headset | ❌ | |
+| Chatpad | ⚠️ | The firmware starts it and passes its keys on. Tested in the same way. Gamepad Bridge does not use them yet |
+| Headset | ❌ | |
 
 
 ✅ works  ·  ⚠️ works with limits  ·  ❌ not supported
@@ -171,7 +172,12 @@ Sections 1 to 4 belong to controllers 1 to 4, each with its own messages and ACK
 | `88 42` | Light of player 1. `88 43`, `88 44` and `88 45` are players 2 to 4 | ✓ for player 1 |
 | `9F C0 00 L R` | Vibration, left and right motor, 0 to 255 each. The console sends it every 2 to 3 slots, also with zeros | ✓ |
 | `88 C0` | Switch off | ✓ |
-| `8C 1E`, `8C 1F` | In turn, once a second. *Unknown* | |
+| `8C 1E`, `8C 1F` | In turn, once a second, with a chatpad and without. *Inferred:* keeps a chatpad going | |
+| `8C 1B` | Starts a [chatpad](#the-chatpad) | |
+| `8C 10` to `8C 17` | Its lights: 1 Shift, 2 green, 4 orange, added up | |
+| `8C 0B`, `8C 03` | Its People light on, off | |
+| `8C 1D`, `8C 18` | Once each after a chatpad has started. *Unknown* | |
+| `8A 40` | The answer to item 6, see [Items](#items) | |
 | `6F C0 AB 03`, `6F C0 CD 03`, `6F C0 EE ID4 ID5 ID6 ID7` | One after another after a controller is lost, for about 60 slots. *Unknown* | |
 
 **The acknowledgement (ACK) bit.** The highest bit of byte 0 tells the controller whether its packet in the previous slot was received: 1 if it was, 0 if it was lost.
@@ -196,7 +202,7 @@ What a 0 does depends on the packet that was lost:
 | 72–87 | Item: a 4-bit number and a 12-bit value. `F` and 0 when there is none |
 | 88–95 | Type |
 | 96–255 | Body of 20 bytes, under the [whitening sequence](#whitening-sequence) |
-| 256–279 | Three zero bytes, under the same sequence |
+| 256–279 | Three more bytes under the same sequence, zeros except from a [chatpad](#the-chatpad) |
 | 280–327 | [Parity](#error-correction) |
 
 About 13 more symbols follow before the power drops. They are weak and carry nothing known.
@@ -205,6 +211,7 @@ About 13 more symbols follow before the power drops. They are weak and carry not
 |---|---|---|---|
 | `0001` | `28` | Input report | See below |
 | `0000` | `3B` | Idle packet: controller present, no change | Zeros |
+| `0010` | `3B` | From the chatpad | See [below](#the-chatpad) |
 | `0110` | `90`, then `E5` | Pairing: request, then confirmation | Identifier, 8 bytes |
 | `1111` | `91`, then `F7` | Connecting: first and second packet | Identifier. The second adds a list of items |
 | `1111` | `D5` | Disconnect packet | Identifier |
@@ -236,6 +243,36 @@ In the first packets after connecting, the controller describes itself, one item
 |---|---|---|
 | 0, 2, 3, 4 | `020`, `01D`, `003`, `001` | *Unknown* |
 | 1 | `3E2`, `3E3`, and `3C2` when switching off | *Inferred:* bits 6 and 7 are the battery level, 3 is full |
+| 1 | `7EA`, `FEA` instead of `3E2`, `BE2` | *Inferred:* something is in the headset socket. Seen with a chatpad that was not pushed in all the way. One that is seated properly does not change the item |
+| 6 | `000` | *Inferred:* something was put into the headset socket or taken out. Item 1 follows after half a second |
+
+#### The chatpad
+
+Recorded with one US chatpad. Its packets have a body of 23 bytes, of which the last five count:
+
+| Body bytes 18 to 22 | Meaning |
+|---|---|
+| `F0 03 00 n n` | It wants to be started |
+| `F0 04 x n n` | It is running. Once a second, `n` counts to 15 and begins again |
+| `00 mod key1 key2 00` | What is held now: modifiers and up to two keys. Sent on every change, also when the last key is released |
+| `FF 01 00 10 00`, `01 01 01 10 07` | Once each, after `8C 1D` and `8C 18`. *Unknown* |
+
+Modifiers add up: 1 Shift, 2 green, 4 orange, 8 People. The chatpad only reports that they are held. What green and Q mean together is up to the receiver.
+
+**Starting it.** A chatpad sends no keys until it has been started. This is what the console did after a chatpad was pushed on:
+
+1. The chatpad sends `F0 03`.
+2. The console sends `8C 1B`, and again after 16 slots, until the chatpad sends `F0 04`.
+3. The console sends `8C 1D`, `8C 18`, `8C 10` and `8C 03`, a few slots apart, and the chatpad answers the first two.
+4. From then on `8C 1E` and `8C 1F` continue as before, and the keys come.
+
+| Keys | Codes |
+|---|---|
+| 1 to 0 | `17` `16` `15` `14` `13` `12` `11` `67` `66` `65` |
+| Q to P | `27` `26` `25` `24` `23` `22` `21` `76` `75` `64` |
+| A to L, comma | `37` `36` `35` `34` `33` `32` `31` `77` `72` `62` |
+| Z to M, full stop, Enter | `46` `45` `44` `43` `42` `41` `52` `53` `63` |
+| Left, Space, Right, Backspace | `55` `54` `51` `71` |
 
 ### Whitening sequence
 

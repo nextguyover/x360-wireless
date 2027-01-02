@@ -29,6 +29,8 @@ typedef struct {
     bool off;                                  /* asked to switch the controller off */
     uint8_t mine[8];                           /* the present controller's own bytes */
     uint8_t motors[2], quiet;                  /* quiet: how often zeros are still sent */
+    uint8_t chat, mods;                        /* chatpad: what is still to be said to it, and the keys Shift to People that are held */
+    bool awake;                                /* it has been started */
     unsigned step, missed, joins;              /* joins: connection frames answered */
     uint8_t pairs, paired[LINK_PAIRED][8];     /* the oldest first */
 } link_t;

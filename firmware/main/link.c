@@ -56,6 +56,8 @@ static void IRAM_ATTR idle(link_t *l, console_t *c, link_state_t state)
     l->step = l->missed = 0;
     l->confirmed = l->off = false;
     l->motors[0] = l->motors[1] = l->quiet = 0;
+    l->chat = l->mods = 0;
+    l->awake = false;
     c->pairing = state == LINK_OPEN;
     c->free = l->place;
     if (state == LINK_OPEN) say(l, c, 0x2f, 0xc0, link_offer, sizeof link_offer);
@@ -118,6 +120,44 @@ static void IRAM_ATTR gone(link_t *l, console_t *c, link_end_t why)
     else l->end = why;
 }
 
+/* ---------- the chatpad ---------- */
+
+/* It asks to be started (F0 03), and sends keys only after that. The order is that of a real console; what the second and the
+ * third message ask for is not known. */
+#define CHAT_WAKE   1u                         /* repeated until it answers F0 04 */
+#define CHAT_SECOND 2u
+#define CHAT_THIRD  4u
+#define CHAT_MODS   8u                         /* the lights of Shift, green and orange */
+#define CHAT_PEOPLE 16u
+
+static void IRAM_ATTR chat_hear(link_t *l, const uint8_t *b)
+{
+    if (b[0] == 0xf0) {
+        if (b[1] == 3u) {
+            l->chat = CHAT_WAKE;
+            l->awake = false;
+        } else if (!l->awake) {
+            l->chat = CHAT_SECOND | CHAT_THIRD | CHAT_MODS | CHAT_PEOPLE;
+            l->awake = true;
+        }
+    } else if (b[0] == 0) {
+        const uint8_t news = l->mods ^ b[1];
+        if (news & 7u) l->chat |= CHAT_MODS;
+        if (news & 8u) l->chat |= CHAT_PEOPLE;
+        l->mods = b[1];
+    }
+}
+
+/* The next message for it, or 0. */
+static uint8_t IRAM_ATTR chat_next(link_t *l)
+{
+    if (l->step % 8u || !l->chat) return 0;
+    if (l->chat & CHAT_WAKE) return l->step % 16u ? 0 : 0x1b;
+    const uint8_t one = l->chat & (uint8_t)-l->chat;
+    l->chat ^= one;
+    return one == CHAT_SECOND ? 0x1d : one == CHAT_THIRD ? 0x18 : one == CHAT_MODS ? 0x10u | (l->mods & 7u) : l->mods & 8u ? 0x0b : 0x03;
+}
+
 static void IRAM_ATTR converse(link_t *l, console_t *c, const frame_t *f)
 {
     if (l->learn && l->state == LINK_OPEN && is(f, 6, TYPE_REQUEST)) {
@@ -177,11 +217,14 @@ static void IRAM_ATTR converse(link_t *l, console_t *c, const frame_t *f)
             break;
         }
         c->free = (uint8_t)(l->place + 1u);
+        if (f && f->intact && f->kind == FRAME_CHATPAD) chat_hear(l, f->body + CHATPAD_FIRST);
+        uint8_t chat;
         /* Times as after the real console's welcome. A cleared ACK bit makes the controller send its state again. */
         if (l->confirmed && l->step == 65u) say(l, c, heard | 0x08, (uint8_t)(0x42u + l->place), NULL, 0);     /* light of players 1 to 4 */
         else if (l->confirmed && l->step >= 84u && (l->step - 84u) % 125u == 0)            /* once a second */
             say(l, c, heard | 0x0c, (l->step - 84u) / 125u & 1u ? 0x1f : 0x1e, NULL, 0);
         else if (l->confirmed && l->off && l->step % 25u == 0) say(l, c, heard | 0x08, 0xc0, NULL, 0);
+        else if (l->confirmed && l->step > 65u && (chat = chat_next(l))) say(l, c, heard | 0x0c, chat, NULL, 0);
         else if (l->confirmed && l->step > 65u && l->step % 2u && (l->motors[0] || l->motors[1] || l->quiet)) {
             const uint8_t b[3] = {0, l->motors[0], l->motors[1]};
             if (!l->motors[0] && !l->motors[1]) l->quiet--;

@@ -121,12 +121,12 @@ def read_console(bits):
 
 CONTROLLER_SYNC='0001011001110101' # Symbols 32 to 47. Symbols 48 to 59 repeat the last twelve of the console's identifier.
 CONTROLLER_OPENING='01'*16+CONTROLLER_SYNC+CONSOLE_ID[-12:]
-REPORT,FILLER=(1,0x28),(0,0x3B) # Symbols 60-63 and 88-95.
+REPORT,FILLER,CHATPAD=(1,0x28),(0,0x3B),(2,0x3B) # Symbols 60-63 and 88-95.
 PAIR_REQUEST,PAIR_SECOND,JOIN,JOIN_SECOND,GOODBYE=(6,0x90),(6,0xE5),(15,0x91),(15,0xF7),(15,0xD5)
 BUTTONS=('RS','LS','Back','Start','Right','Left','Down','Up','Y','X','B','A',None,'Guide','RB','LB') # Symbols 96 to 111.
 
 def controller_packet(kind,body=b'',item=(15,0),console=CONSOLE_ID):
-    """The 328 symbols that carry something. body: the report or the identifier, up to 20 bytes."""
+    """The 328 symbols that carry something. body: the report or the identifier, up to 20 bytes, or 23 with a chatpad's five at the end."""
     opening,type_=kind
     p='01'*16+CONTROLLER_SYNC+console[-12:]+f'{opening:04b}'+'0'*8+f'{item[0]:04b}{item[1]:012b}'+f'{type_:08b}'
     p+=cover(spell(body.ljust(23,b'\0')),0) # The three bytes after the body are zero as well.

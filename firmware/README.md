@@ -147,6 +147,7 @@ Up to four controllers can be connected. Lines about the second to the fourth ca
 | Line from the ESP32 | Contents |
 |---|---|
 | `R slot state bytes` | An input report: the [first 12 body bytes](../README.md#the-input-report) |
+| `C slot state bytes` | From a chatpad: the [five bytes](../README.md#the-chatpad) of its packet. The firmware starts a chatpad by itself and sets its lights |
 | `I slot state item` | An [item](../README.md#items): number, then value |
 | `L slot state identifier why` | The link changed. State 0 waiting, 1 pairing open, 2 answering, 3 accepted, 4 connecting, 5 connected. Why it left: 2 disconnect packet, 3 lost |
 | `T slot state …` | Five times a second: the state of the controller that has come furthest, slots and packets so far, frequency, status LED |

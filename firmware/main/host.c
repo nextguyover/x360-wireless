@@ -266,6 +266,7 @@ static void play_console(void)
                 link_t *const l = &links.at[k];
                 const frame_t *const f = heard[k];
                 if (f && f->intact && f->kind == FRAME_REPORT) publish(slot, k, EVENT_REPORT, f->body, 12);
+                if (f && f->intact && f->kind == FRAME_CHATPAD) publish(slot, k, EVENT_CHATPAD, f->body + CHATPAD_FIRST, CHATPAD_BYTES);
                 if (f && f->intact && f->kind != FRAME_OTHER && f->raw[9] >> 4 != 15u) publish(slot, k, EVENT_ITEM, f->raw + 9, 2);
                 if (off[k]) {
                     off[k] = false;

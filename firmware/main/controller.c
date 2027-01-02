@@ -92,13 +92,13 @@ void IRAM_ATTR controller_read(const uint8_t *bits, int sync_errors, frame_t *f)
     f->type = f->raw[11];
     /* Symbols 63, 91, 94 and 95 tell the two frequent kinds. */
     const unsigned tag = (f->opening & 1u) << 3 | (f->type >> 4 & 1u) << 2 | (f->type & 3u);
-    f->kind = tag == 7u ? FRAME_FILLER : tag == 8u ? FRAME_REPORT : FRAME_OTHER;
+    f->kind = tag == 7u ? (f->opening & 2u ? FRAME_CHATPAD : FRAME_FILLER) : tag == 8u ? FRAME_REPORT : FRAME_OTHER;
     for (unsigned k = 0; k < sizeof f->body; k++) f->body[k] = f->raw[12u + k] ^ mask[k];
     unsigned wrong = fixed < 0 ? (unsigned)sync_errors : 0u;
-    for (unsigned k = 20; k < 23u; k++) wrong += (unsigned)__builtin_popcount(f->raw[12u + k] ^ mask[k]);
-    /* A filler is all zeros, a report ends with eight of them. */
-    const unsigned zero = f->kind == FRAME_FILLER ? 0u : f->kind == FRAME_REPORT ? 12u : sizeof f->body;
-    for (unsigned k = zero; k < sizeof f->body; k++) wrong += (unsigned)__builtin_popcount(f->body[k]);
+    /* A filler is all zeros, a report ends with them, and a chatpad's packet begins with them. */
+    const unsigned zero = f->kind == FRAME_REPORT ? 12u : f->kind == FRAME_OTHER ? 20u : 0u;
+    const unsigned end = f->kind == FRAME_CHATPAD ? CHATPAD_FIRST : sizeof f->body;
+    for (unsigned k = zero; k < end; k++) wrong += (unsigned)__builtin_popcount(f->body[k]);
     f->wrong = (uint8_t)(wrong > 255u ? 255u : wrong);
     f->intact = fixed >= 0;
 }

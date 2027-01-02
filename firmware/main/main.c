@@ -200,7 +200,7 @@ static bool tune(link_state_t state)
     return news;
 }
 
-/* Reports while the job runs: R slot report, L slot state identifier, and T five times a second. Those of controllers 2 to 4
+/* Reports while the job runs: R slot report, C slot state chatpad, L slot state identifier, and T five times a second. Those of controllers 2 to 4
  * begin with R2, L2 and so on. */
 static void watch(void)
 {
@@ -229,8 +229,8 @@ static void watch(void)
         live_event_t e;
         for (int k = 0; k < 16 && host_event(&e); k++) {
             char who[2] = {e.place ? (char)('1' + e.place) : 0, 0};
-            say("%c%s %" PRIu32 " %u ", "LRI"[e.kind], who, e.slot, e.state);
-            hex(e.body, e.kind == EVENT_REPORT ? 12u : e.kind == EVENT_ITEM ? 2u : 8u);
+            say("%c%s %" PRIu32 " %u ", "LRIC"[e.kind], who, e.slot, e.state);
+            hex(e.body, e.kind == EVENT_REPORT ? 12u : e.kind == EVENT_ITEM ? 2u : e.kind == EVENT_CHATPAD ? CHATPAD_BYTES : 8u);
             if (e.kind == EVENT_LINK) say(" %u", e.body[8]);
             say("\n");
             if (e.kind != EVENT_LINK) continue;

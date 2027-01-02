@@ -58,7 +58,7 @@ typedef struct {
 } host_stats_t;
 
 /* What a live run reports. Each kind has its own body. */
-typedef enum { EVENT_LINK, EVENT_REPORT, EVENT_ITEM } event_kind_t;   /* identifier and why it left; 12 bytes; number and value, 2 bytes */
+typedef enum { EVENT_LINK, EVENT_REPORT, EVENT_ITEM, EVENT_CHATPAD } event_kind_t;   /* identifier and why it left; 12 bytes; number and value, 2 bytes; 5 bytes */
 typedef struct {
     uint32_t slot;
     uint8_t place;
