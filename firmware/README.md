@@ -84,6 +84,18 @@ This leaves no time for other work, including interrupts. Core 1 is therefore de
 
 Reception uses the chip's built-in capture engine, which writes raw samples to memory, 16 million a second, and `modem.c` finds the packet in them. The receiver is tuned 1 MHz away from the signal to separate the signal from the receiver's DC offset, which lies at the centre of its band.
 
+### Four controllers
+
+Each controller has its own section in the console packet and its own time. Between two of them there are 0.66 ms, in which the firmware can either read a packet or change the channel, but not both. So it copies the packets of controllers 2 and 3 aside and reads
+them while the next one is being recorded. To leave enough time, the next A is prepared after the last controller, and the next B between A and B.
+
+| Longest or least time in a test with four | |
+|---|---|
+| Changing the channel | 0.39 ms |
+| Reading a packet | 0.52 ms |
+| Left before a recording | 0.02 ms |
+| Left in the whole slot | 0.11 ms |
+
 ### Safety
 
 - After power-up, reset or a crash the transmitter is off. `START` is the first command that emits anything: short tones, by which the radio calibrates itself.
@@ -128,14 +140,16 @@ python pc/link.py ID
 
 ### During LIVE
 
-The PC sends any line, even an empty one, at least every 3 s. `PAIR` opens pairing, `V left right` sets the motors (0 to 255), `OFF` switches the controller off, `STOP` ends the run. `AMP`, `OFFER`, `TRIM` and `AUTO` also work.
+The PC sends any line, even an empty one, at least every 3 s. `PAIR` opens pairing at the first free place, `V left right` sets the motors (0 to 255), `OFF` switches all controllers off, `STOP` ends the run. `AMP`, `OFFER`, `TRIM` and `AUTO` also work.
+
+Up to four controllers can be connected. Lines about the second to the fourth carry the number after the letter, in both directions: `R2`, `L3`, `V4 left right`, `OFF2`. Those of the first one have none, as before. `OFF1` switches off only the first.
 
 | Line from the ESP32 | Contents |
 |---|---|
 | `R slot state bytes` | An input report: the [first 12 body bytes](../README.md#the-input-report) |
 | `I slot state item` | An [item](../README.md#items): number, then value |
-| `L slot state identifier why` | The link changed. State 0 waiting, 1 pairing open, 2 answering, 3 accepted, 4 connecting, 5 connected. Why the last one left: 2 disconnect packet, 3 lost |
-| `T slot state …` | Five times a second: slots and packets so far, frequency, status LED |
+| `L slot state identifier why` | The link changed. State 0 waiting, 1 pairing open, 2 answering, 3 accepted, 4 connecting, 5 connected. Why it left: 2 disconnect packet, 3 lost |
+| `T slot state …` | Five times a second: the state of the controller that has come furthest, slots and packets so far, frequency, status LED |
 | `O …`, `K …` | The tuning changed, something was saved |
 
 > [!NOTE]

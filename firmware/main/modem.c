@@ -18,6 +18,7 @@
 
 /* A symbol's samples depend on five bits (two before, two after) and on the phase the older ones have left, which is
  * a multiple of a quarter turn. */
+_Static_assert(MODEM_TX_SPS == 6u, "modem_tx copies six");
 #define NEAR 243u                              /* five symbols of three kinds: 0, 1 and plain carrier */
 static uint32_t shapes[2][4][NEAR][MODEM_TX_SPS];
 static volatile unsigned in_use;
@@ -81,7 +82,8 @@ size_t IRAM_ATTR modem_tx(const uint8_t *bits, size_t n, uint32_t *words)
     unsigned near = bits[0] * 39u + (n > 1 ? bits[1] : bits[0]);       /* 39: three times the same, one place up */
     for (size_t k = 0; k < n; k++) {
         near = near % 81u * 3u + bits[k + 2 < n ? k + 2 : n - 1];
-        memcpy(out, shape[quarter][near], sizeof shapes[0][0][0]);
+        const uint32_t *const from = shape[quarter][near];
+        out[0] = from[0]; out[1] = from[1]; out[2] = from[2]; out[3] = from[3]; out[4] = from[4]; out[5] = from[5];
         out += MODEM_TX_SPS;
         const unsigned old = near / 81u;       /* the one that the next symbol no longer looks at */
         quarter = (quarter + (old == MODEM_CARRIER ? 0u : old ? 1u : 3u)) & 3u;
@@ -95,64 +97,62 @@ size_t IRAM_ATTR modem_tx(const uint8_t *bits, size_t n, uint32_t *words)
 
 /* ---------- receive ---------- */
 
-#define HALF_RATE  (MODEM_RX_WORDS / 2u)
-#define SPS        (MODEM_RX_SPS / 2u)
+#define SPS        (MODEM_RX_SPS / 2u)         /* half rate: two capture words make one sample */
+#define SEARCH     1024                        /* samples in which the sync word is looked for at one go */
+_Static_assert(SPS == 6u, "the turns below are for six samples a symbol at 8 MS/s");
 
-/* The turn over one symbol, as two halves. z[k] is centred on word 2 k - 1, so a symbol that begins at half-rate sample
- * s spans z[s + 1] to z[s + 7]. */
-static inline __attribute__((always_inline)) int32_t symbol(const int16_t *zi, const int16_t *zq, int k)
+typedef struct { int i, q; } iq_t;
+
+/* Capture words hold Q in bits 9:0 and I in bits 19:10. The two words of a sample are 22.5 degrees apart at 1 MHz, and adding
+ * them as they are costs 2 % of the level. */
+static inline __attribute__((always_inline)) iq_t sample(const uint32_t *words, int k)
 {
-    return (zi[k] - zi[k + 6]) * zq[k + 3] - (zq[k] - zq[k + 6]) * zi[k + 3];
+    const uint32_t w0 = words[2 * k], w1 = words[2 * k + 1];
+    return (iq_t){.i = (((int)(w0 << 12) >> 12) + ((int)(w1 << 12) >> 12)) >> 10,                       /* Q below it only rounds */
+                  .q = ((int)(w0 << 22) >> 22) + ((int)(w1 << 22) >> 22)};
 }
 
-/* Capture words hold Q in bits 9:0 and I in bits 19:10. */
-modem_rx_t IRAM_ATTR modem_rx(const uint32_t *words, size_t count, int if_mhz, uint32_t sync, size_t n, int from,
-                              int to, uint8_t *bits)
+/* Three samples, each turned by 45 degrees against the next, so that the carrier 1 MHz above (side 1) or below (-1) adds up.
+ * It is not brought to zero: between two sums 6 samples apart it turns by 270 degrees, between two 3 apart by 135, and the
+ * decisions allow for that. */
+static inline __attribute__((always_inline)) iq_t sum(iq_t a, iq_t b, iq_t c, int side)
 {
-    static int16_t zi[HALF_RATE], zq[HALF_RATE];
-    static const int8_t wave[16] = {64, 59, 45, 24, 0, -24, -45, -59, -64, -59, -45, -24, 0, 24, 45, 59};
-    modem_rx_t r = {0};
-    if (count > MODEM_RX_WORDS) count = MODEM_RX_WORDS;
-    const int m = (int)(count / 2u), need = (int)(n * SPS);
-    int first = from / 2, last = to / 2;
-    if (first < 0) first = 0;
-    if (last > m - need - (int)SPS - 3) last = m - need - (int)SPS - 3;
-    if (n < MODEM_SYNC_BITS || last < first) return r;
+    const int bi = (b.i - side * b.q) * 181 >> 8, bq = (b.q + side * b.i) * 181 >> 8;
+    return (iq_t){.i = a.i + bi - side * c.q, .q = a.q + bq + side * c.i};
+}
 
-    /* To the middle of the band at 8 MS/s, then three samples summed. */
-    int16_t turn[8][4];                        /* cosine and sine for both words of a sample */
-    for (int k = 0; k < 8; k++)
-        for (int j = 0; j < 2; j++) {
-            const unsigned a = (unsigned)((2 * k + j) * if_mhz) & 15u;
-            turn[k][2 * j] = wave[a];
-            turn[k][2 * j + 1] = wave[(a + 12u) & 15u];
-        }
-    const int begin = first, end = last + need + (int)SPS + 3;
-    int pi = 0, pq = 0, oi = 0, oq = 0;
-    for (int k = begin; k < end; k++) {
-        const int16_t *const t = turn[k & 7];
-        const uint32_t w0 = words[2 * k], w1 = words[2 * k + 1];
-        const int q0 = (int)(w0 << 22) >> 22, i0 = (int)(w0 << 12) >> 22;
-        const int q1 = (int)(w1 << 22) >> 22, i1 = (int)(w1 << 12) >> 22;
-        const int si = (i0 * t[0] + q0 * t[1] + i1 * t[2] + q1 * t[3]) >> 6;
-        const int sq = (q0 * t[0] - i0 * t[1] + q1 * t[2] - i1 * t[3]) >> 6;
-        zi[k] = (int16_t)(si + pi + oi);
-        zq[k] = (int16_t)(sq + pq + oq);
-        oi = pi; oq = pq; pi = si; pq = sq;
+typedef struct { int16_t i, q; } sum_t;
+static sum_t sums[SEARCH];
+
+/* The turn over one symbol as two halves, without the factor of 0.71. Positive for a 1. */
+static inline __attribute__((always_inline)) int32_t symbol(const sum_t *z, int side)
+{
+    const int di = z[0].i - z[6].i, dq = z[0].q - z[6].q, si = side * (z[0].i + z[6].i), sq = side * (z[0].q + z[6].q);
+    return z[3].i * (dq - si) - z[3].q * (di + sq);
+}
+
+/* One stretch of the search: starts between samples first and last. Improves *best. */
+static void IRAM_ATTR search(const uint32_t *words, int side, uint32_t sync, int first, int last, int64_t *best, modem_rx_t *r)
+{
+    static int32_t turn[SEARCH];
+    const int tail = (int)((MODEM_SYNC_BITS - 1u) * SPS), turns = last - first + tail + 1;
+    /* sums[n] is centred on word 2 (first + n + 1) - 1, so a symbol that begins at sample first + n spans sums n to n + 6. */
+    iq_t c = sample(words, first > 0 ? first - 1 : 0), b = sample(words, first);
+    for (int n = 0; n < turns + (int)SPS; n++) {
+        const iq_t a = sample(words, first + n + 1), z = sum(a, b, c, side);
+        sums[n] = (sum_t){(int16_t)z.i, (int16_t)z.q};
+        c = b;
+        b = a;
     }
-
     /* The last 32 decisions of every timing phase, against the sync word. Only near matches are scored. */
-    int64_t best = 0;
-    uint32_t seen_bits[SPS] = {0};
-    const int tail = (int)((MODEM_SYNC_BITS - 1u) * SPS);
-    r.sync_errors = 4;
+    uint32_t seen[SPS] = {0};
     unsigned phase = 0;
-    for (int e = first; e <= last + tail; e++) {
-        const uint32_t now_bits = seen_bits[phase] = seen_bits[phase] << 1 | (symbol(zi, zq, e + 1) > 0);
+    for (int n = 0; n < turns; n++) {
+        const int32_t v = turn[n] = symbol(sums + n, side);
+        const uint32_t bits = seen[phase] = seen[phase] << 1 | (v > 0);
         if (++phase == SPS) phase = 0;
-        const int s = e - tail;
-        if (s < first) continue;
-        uint32_t wrong = now_bits ^ sync;
+        if (n < tail) continue;
+        uint32_t wrong = bits ^ sync;
         int errors = 0;
         while (wrong && errors < 4) {
             wrong &= wrong - 1u;
@@ -160,35 +160,61 @@ modem_rx_t IRAM_ATTR modem_rx(const uint32_t *words, size_t count, int if_mhz, u
         }
         if (errors >= 4) continue;
         int64_t score = 0;
-        for (unsigned b = 0; b < MODEM_SYNC_BITS; b++) {
-            const int32_t v = symbol(zi, zq, s + 1 + (int)(b * SPS));
-            score += sync >> (MODEM_SYNC_BITS - 1u - b) & 1u ? v : -(int64_t)v;
-        }
-        if (score > best) {
-            best = score;
-            r = (modem_rx_t){.found = true, .start = 2 * s, .sync_errors = errors};
+        const int32_t *t = turn + n - tail;
+        for (uint32_t k = 1u << (MODEM_SYNC_BITS - 1u); k; k >>= 1, t += SPS) score += sync & k ? *t : -*t;
+        if (score > *best) {
+            *best = score;
+            *r = (modem_rx_t){.found = true, .start = 2 * (first + n - tail), .sync_errors = errors};
         }
     }
+}
+
+/* Square root and arc tangent for small angles, without the library: that lies in the flash, and may have to be fetched. */
+static inline float root(float v)
+{
+    union { float f; uint32_t u; } x = {v};
+    x.u = (x.u >> 1) + 0x1fbd1df5u;            /* half the exponent */
+    for (unsigned k = 0; k < 2u; k++) x.f = 0.5f * (x.f + v / x.f);
+    return x.f;
+}
+static inline float angle(float x) { const float s = x * x; return x * (1.0f - s * (0.3333333f - s * (0.2f - s * 0.1f))); }
+
+modem_rx_t IRAM_ATTR modem_rx(const uint32_t *words, size_t count, int if_mhz, uint32_t sync, size_t n, int from,
+                              int to, uint8_t *bits)
+{
+    modem_rx_t r = {.sync_errors = 4};
+    if (count > MODEM_RX_WORDS) count = MODEM_RX_WORDS;
+    const int m = (int)(count / 2u), need = (int)(n * SPS), side = if_mhz < 0 ? -1 : 1;
+    int first = from / 2, last = to / 2;
+    if (first < 0) first = 0;
+    if (last > m - need - (int)SPS - 3) last = m - need - (int)SPS - 3;
+    if (n < MODEM_SYNC_BITS || last < first) return (modem_rx_t){0};
+
+    const int stretch = SEARCH - (int)((MODEM_SYNC_BITS - 1u) * SPS) - (int)SPS;
+    int64_t best = 0;
+    for (int at = first; at <= last; at += stretch) search(words, side, sync, at, at + stretch - 1 < last ? at + stretch - 1 : last, &best, &r);
     if (!r.found) return r;
 
-    int64_t mean[2] = {0, 0}, power = 0;
-    int seen[2] = {0, 0};
+    /* From here one sum a symbol is enough. The turn over the whole symbol holds up better than its halves when the signal
+     * fades: 89 % against 72 % of recorded controller packets came out intact. */
+    int32_t power = 0, along = 0, across = 0;  /* all over 64 */
+    const uint32_t *w = words + r.start;
+#define AT(w) sum(sample(w, 1), sample(w, 0), sample((w) - 2, 0), side)
+    iq_t z = r.start >= 2 ? AT(w) : sum(sample(w, 1), sample(w, 0), sample(w, 0), side);
     for (size_t b = 0; b < n; b++) {
-        const int k = r.start / 2 + 1 + (int)(b * SPS);
-        const int32_t x = symbol(zi, zq, k);
-        /* The turn over the whole symbol holds up better than its halves when the signal fades: 89 % against 72 % of
-         * recorded controller packets came out intact. */
-        bits[b] = zi[k] * zq[k + 6] - zq[k] * zi[k + 6] > 0;
-        mean[x > 0] += x;
-        seen[x > 0]++;
-        power += zi[k] * zi[k] + zq[k] * zq[k];
+        w += MODEM_RX_SPS;
+        const iq_t y = AT(w);
+        const int32_t re = z.i * y.i + z.q * y.q, im = z.i * y.q - z.q * y.i;
+        /* The carrier has turned by 270 degrees, the symbol by 90 one way or the other. */
+        const int32_t up = side * re, rest = -side * im;           /* sine and cosine of the symbol's own turn */
+        bits[b] = up > 0;
+        along += (up > 0 ? up : -up) >> 6;
+        across += (up > 0 ? -rest : rest) >> 6;                    /* what the turn lacks or has beyond 90 degrees, upwards positive */
+        power += (z.i * z.i + z.q * z.q) >> 6;
+        z = y;
     }
-    r.level = (int)(sqrtf((float)power / (float)n) / 6.0f);
-    /* Each half turns by 45 degrees plus the error: the sum of sines, relative to the power, gives the angle. */
-    if (seen[0] && seen[1] && power) {
-        const float unit = 2.0f * (float)power / (float)n;
-        const float up = (float)mean[1] / (float)seen[1] / unit, down = (float)mean[0] / (float)seen[0] / unit;
-        r.offset_hz = (int)((up + down) / 2.0f / 0.70710678f * 1333333.0f / PI);
-    }
+#undef AT
+    r.level = (int)(root((float)power * 64.0f / (float)n) / 5.88f);
+    if (along) r.offset_hz = (int)(angle((float)across / (float)along) * (1333333.0f / (2.0f * PI)));
     return r;
 }

@@ -46,12 +46,14 @@ typedef struct {
 typedef struct {
     uint32_t slots, sent, skipped, late_samples, worst_sample;       /* cycles */
     uint32_t tune, tx_off, rx_on, decode, prepare;                   /* longest, cycles */
-    int32_t margin[3];                                               /* A, B, C: smallest time left, cycles */
+    int32_t margin[4];                                               /* A, B, listening, the whole slot: smallest time left, cycles */
+    uint32_t by_place[PLACES], unheard;        /* intact packets; windows that came too late */
     uint32_t found, intact, fixed, frames;                           /* frames: kept in host_frames */
     uint32_t joins;                            /* connection frames answered */
     uint32_t offsets, offset_sum;              /* packets measured, and the sum of their offsets in 16 Hz. Both wrap */
     bool capture_failed;
-    link_state_t state;
+    link_state_t state;                        /* live: of the controller that has come furthest */
+    bool pairing;                              /* live: pairing is open, or somebody is connecting */
     link_end_t end;
 } host_stats_t;
 
@@ -59,6 +61,7 @@ typedef struct {
 typedef enum { EVENT_LINK, EVENT_REPORT, EVENT_ITEM } event_kind_t;   /* identifier and why it left; 12 bytes; number and value, 2 bytes */
 typedef struct {
     uint32_t slot;
+    uint8_t place;
     uint8_t state;
     uint8_t kind;
     uint8_t body[12];
@@ -73,8 +76,8 @@ void host_init(void);
 bool host_busy(void);
 void host_run(const job_t *job);
 bool host_event(live_event_t *e);              /* the next one, or false */
-void host_motors(uint8_t first, uint8_t second);                     /* requests to a live run */
+void host_motors(unsigned place, uint8_t first, uint8_t second);                   /* requests to a live run */
 void host_pair(void);
-void host_off(void);
+void host_off(unsigned place);
 void host_share(bool on);                      /* around any use of the flash, also reading: see lend() in host.c */
 void host_stop(void);                          /* asks the job to end; it does within one slot */

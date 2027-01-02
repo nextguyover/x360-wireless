@@ -105,8 +105,9 @@ static void show(void)
         s->joins);
     say("TIME tune %.1f tx_off %.1f rx_on %.1f decode %.1f prepare %.1f us\n", s->tune / 240.0, s->tx_off / 240.0,
         s->rx_on / 240.0, s->decode / 240.0, s->prepare / 240.0);
-    for (int k = 0; k < 3; k++)
-        if (s->margin[k] != INT32_MAX) say("MARGIN %c %.1f us\n", 'A' + k, s->margin[k] / 240.0);
+    for (int k = 0; k < 4; k++)
+        if (s->margin[k] != INT32_MAX) say("MARGIN %c %.1f us\n", "ABCS"[k], s->margin[k] / 240.0);
+    say("PLACES %" PRIu32 " %" PRIu32 " %" PRIu32 " %" PRIu32 " unheard %" PRIu32 "\n", s->by_place[0], s->by_place[1], s->by_place[2], s->by_place[3], s->unheard);
     say("HEARD found %" PRIu32 " intact %" PRIu32 " fixed %" PRIu32 " kept %" PRIu32 "\n", s->found, s->intact, s->fixed,
         s->frames);
     for (uint32_t k = 0; k < s->frames; k++) {
@@ -140,20 +141,22 @@ static bool parse_offer(const char *text)
 /* A line from the PC during a live run. Every line, also an empty one, shows that the PC is still there. */
 static void request(const char *line)
 {
-    unsigned a, b;
+    unsigned a, b, p;
     int trim;
     char x;
     if (sscanf(line, "AMP %u %c", &a, &x) == 1 && a <= RADIO_AMPLITUDE_MAX) {
         tx.amplitude = (int)a;
         modem_tx_init(&tx);
-    } else if (sscanf(line, "V %u %u %c", &a, &b, &x) == 2 && a <= 255 && b <= 255) host_motors((uint8_t)a, (uint8_t)b);
+    } else if (sscanf(line, "V %u %u %c", &a, &b, &x) == 2 && a <= 255 && b <= 255) host_motors(0, (uint8_t)a, (uint8_t)b);
+    else if (sscanf(line, "V%u %u %u %c", &p, &a, &b, &x) == 3 && p >= 1 && p <= PLACES && a <= 255 && b <= 255) host_motors(p - 1u, (uint8_t)a, (uint8_t)b);
     else if (!strncmp(line, "OFFER ", 6)) parse_offer(line + 6);
     else if (sscanf(line, "TRIM %d %c", &trim, &x) == 1 && trim >= -200 && trim <= 200) {
         tuner.trim = trim;
         tuner.fixed = true;
     } else if (!strcmp(line, "AUTO")) tuner_start(&tuner, store.trim, store.learned);
     else if (!strcmp(line, "PAIR")) host_pair();
-    else if (!strcmp(line, "OFF")) host_off();
+    else if (!strcmp(line, "OFF")) for (p = 0; p < PLACES; p++) host_off(p);
+    else if (sscanf(line, "OFF%u %c", &p, &x) == 1 && p >= 1 && p <= PLACES) host_off(p - 1u);
     else if (!strcmp(line, "STOP")) host_stop();
 }
 
@@ -197,7 +200,8 @@ static bool tune(link_state_t state)
     return news;
 }
 
-/* Reports while the job runs: R slot report, L slot state identifier, and T five times a second. */
+/* Reports while the job runs: R slot report, L slot state identifier, and T five times a second. Those of controllers 2 to 4
+ * begin with R2, L2 and so on. */
 static void watch(void)
 {
     static char line[32];
@@ -224,13 +228,14 @@ static void watch(void)
         const int64_t t = esp_timer_get_time();
         live_event_t e;
         for (int k = 0; k < 16 && host_event(&e); k++) {
-            say("%c %" PRIu32 " %u ", "LRI"[e.kind], e.slot, e.state);
+            char who[2] = {e.place ? (char)('1' + e.place) : 0, 0};
+            say("%c%s %" PRIu32 " %u ", "LRI"[e.kind], who, e.slot, e.state);
             hex(e.body, e.kind == EVENT_REPORT ? 12u : e.kind == EVENT_ITEM ? 2u : 8u);
             if (e.kind == EVENT_LINK) say(" %u", e.body[8]);
             say("\n");
             if (e.kind != EVENT_LINK) continue;
-            connected = e.state == LINK_CONNECTED ? t : 0;
-            if (!connected) continue;
+            if (e.state != LINK_CONNECTED) continue;
+            connected = t;
             bool there = false;
             for (unsigned q = 0; q < store.pairs; q++) there |= !memcmp(store.paired[q], e.body, 8);
             if (!there) {
@@ -244,8 +249,7 @@ static void watch(void)
             if (keep() && fresh) saved = esp_timer_get_time();
             fresh = false;
         }
-        const link_state_t now_in = host_stats.state;
-        show_light(now_in == LINK_CLOSED ? LED_WAITING : now_in != LINK_CONNECTED ? LED_PAIRING :
+        show_light(host_stats.pairing ? LED_PAIRING : host_stats.state != LINK_CONNECTED ? LED_WAITING :
                    t - saved < LED_SAVED_MS * 1000ll ? LED_SAVED : LED_CONNECTED);
         if (t - spoke > SILENT_MS * 1000ll) host_stop();
         if (t - told > 200000) {
@@ -326,7 +330,7 @@ static bool command(const char *line)
         return true;
     }
     if (!strcmp(line, "VECTOR") && !radio_started()) {
-        const console_t demo = {.word = 0x2a5b7, .pairing = true, .section = {0x7f,0xc0}};
+        const console_t demo = {.word = 0x2a5b7, .pairing = true, .sections = {{0x7f,0xc0}}};
         uint8_t bits[CONSOLE_A];
         for (unsigned b = 0; b < 2; b++) {
             unsigned n = console_packet(&demo, b != 0, bits);

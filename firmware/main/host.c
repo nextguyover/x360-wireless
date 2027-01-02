@@ -2,8 +2,8 @@
  * Copyright (C) 2026 nextguyover
  *
  * Plays the console. Microseconds from the start of packet A:
- *   0 send A (383)   2736 send B (359)   3561 listen for the controller (256)   8000 next A
- * The controller sends on the channel of the next A.
+ *   0 send A (383)   2736 send B (359)   3561, 4483, 5405, 6328 listen for controllers 1 to 4 (256)   8000 next A
+ * Controllers 1 and 2 send on the channel of the next A, 3 and 4 on that of the one after it.
  * All times come from the cycle counter, as distances from one start, so errors do not add up. */
 #include "host.h"
 
@@ -18,11 +18,10 @@
 #define US(x)          ((uint32_t)(x) * CYCLES_PER_US)
 #define SLOT           US(SLOT_MS * 1000u)
 #define START_B        US(2736)
-#define START_C        US(3561)
 #define BURST_A        (CONSOLE_A + CONSOLE_AROUND)
 #define BURST_B        (CONSOLE_B + CONSOLE_AROUND)
-#define AROUND_US      40u                     /* a capture begins and ends this long beside the packet */
-#define LISTEN_WORDS   ((256u + 2u * AROUND_US) * 16u)
+#define AROUND_US      10u                     /* a capture begins and ends this long beside the packet. They keep time to 3 us */
+#define LISTEN_WORDS   ((CONTROLLER_END + 2u) * MODEM_RX_SPS + 2u * AROUND_US * 16u)     /* 267 us */
 #define SYNC_DELAY     12                      /* words between the start of a packet and the place modem_rx reports */
 
 host_stats_t host_stats;
@@ -37,27 +36,29 @@ static StaticTask_t control;
 static StackType_t stack[6144] __attribute__((aligned(16)));
 static uint8_t bits[MODEM_MAX_BITS];
 static console_t console;
-static link_t link;
+static links_t links;
+static const uint16_t place_us[PLACES] = {3561, 4483, 5405, 6328};    /* when each controller starts */
 static uint32_t *const words_a = RADIO_WORDS, *const words_b = RADIO_WORDS + MODEM_TX_WORDS(BURST_A);
 _Static_assert(MODEM_TX_WORDS(BURST_A) + MODEM_TX_WORDS(BURST_B) <= RADIO_BANK, "both packets fit");
 _Static_assert(BURST_A <= MODEM_MAX_BITS, "a burst fits");
-_Static_assert(LISTEN_WORDS <= RADIO_BANK, "a capture fits");
+_Static_assert(LISTEN_WORDS <= RADIO_BANK && LISTEN_WORDS % 8u == 0, "a capture fits, and is copied by eights");
 
 /* From core 1 to core 0. Each index is written by one side only. */
 static live_event_t events[LIVE_EVENTS];
 static volatile uint32_t written, taken;
 /* From core 0 to core 1. */
-static volatile uint32_t motors;               /* bit 16: new */
-static volatile bool pair, off, share;
+static volatile uint32_t motors[PLACES];       /* bit 16: new */
+static volatile bool pair, off[PLACES], share;
 static uint32_t masked;                        /* interrupt state of core 1 before the job */
 
-static void IRAM_ATTR publish(uint32_t slot, event_kind_t kind, const uint8_t *body, unsigned n)
+static void IRAM_ATTR publish(uint32_t slot, unsigned place, event_kind_t kind, const uint8_t *body, unsigned n)
 {
     const uint32_t w = written;
     if (w - taken >= LIVE_EVENTS) return;
     live_event_t *const e = &events[w % LIVE_EVENTS];
     e->slot = slot;
-    e->state = (uint8_t)link.state;
+    e->place = (uint8_t)place;
+    e->state = (uint8_t)links.at[place].state;
     e->kind = (uint8_t)kind;
     memcpy(e->body, body, n);
     __asm__ volatile("memw");
@@ -74,9 +75,9 @@ bool host_event(live_event_t *e)
     return true;
 }
 
-void host_motors(uint8_t first, uint8_t second) { motors = 1u << 16 | (uint32_t)first << 8 | second; }
+void host_motors(unsigned place, uint8_t first, uint8_t second) { motors[place] = 1u << 16 | (uint32_t)first << 8 | second; }
 void host_pair(void) { pair = true; }
-void host_off(void) { off = true; }
+void host_off(unsigned place) { off[place] = true; }
 void host_share(bool on) { share = on; }
 
 static void longest(uint32_t *most, uint32_t t0)
@@ -112,59 +113,86 @@ static void IRAM_ATTR send(int kind, const uint32_t *words, unsigned n, uint32_t
     longest(&host_stats.tx_off, t0);
 }
 
-static void IRAM_ATTR prepare(void)
+static void IRAM_ATTR prepare(bool second)
 {
     const uint32_t t0 = now();
-    modem_tx(bits, console_burst(&console, false, bits), words_a);
-    modem_tx(bits, console_burst(&console, true, bits), words_b);
+    modem_tx(bits, console_burst(&console, second, bits), second ? words_b : words_a);
     longest(&host_stats.prepare, t0);
 }
 
-/* Listens on the channel of the next A. Returns the packet, or NULL. */
-static const frame_t *IRAM_ATTR listen(uint32_t slot, unsigned channel, uint32_t due)
+/* Reads what was captured for one controller. Returns the packet, or NULL. */
+static const frame_t *IRAM_ATTR decode(uint32_t slot, unsigned place, unsigned channel, const uint32_t *words)
 {
-    static frame_t frame;
-    /* The tuner sits 1 MHz beside the carrier, away from its own offset. */
-    const int beside = channel ? 1 : -1;
-    uint32_t t0 = now();
-    radio_rx_on();
-    longest(&host_stats.rx_on, t0);
-    tune(CHANNEL_MHZ(channel) - beside);
-    radio_gain(job.gain);
-    const uint32_t begin = due - US(AROUND_US);
-    const int32_t left = (int32_t)(begin - now());
-    if (left < host_stats.margin[2]) host_stats.margin[2] = left;
-    wait_until(begin);
-    radio_capture_start(LISTEN_WORDS);
-    if (!radio_capture_wait()) {
-        host_stats.capture_failed = true;
-        return NULL;
-    }
-    t0 = now();
+    static frame_t frames[PLACES];
+    frame_t *const f = &frames[place];
+    const uint32_t t0 = now();
     const int skip = (int)(CONTROLLER_FIRST * MODEM_RX_SPS);
-    const modem_rx_t r = modem_rx(RADIO_CAPTURE, LISTEN_WORDS, beside, CONTROLLER_SYNC, CONTROLLER_BITS, skip,
+    const modem_rx_t r = modem_rx(words, LISTEN_WORDS, channel ? 1 : -1, CONTROLLER_SYNC, CONTROLLER_BITS, skip,
                                   skip + (int)(2u * AROUND_US * 16u), bits);
-    if (r.found) controller_read(bits, r.sync_errors, &frame);
+    if (r.found) controller_read(bits, r.sync_errors, f);
     longest(&host_stats.decode, t0);
     if (!r.found) return NULL;
     host_stats.found++;
-    host_stats.intact += frame.intact;
-    host_stats.fixed += frame.fixed != 0;
-    if (frame.intact && frame.kind != FRAME_OTHER) {
+    host_stats.intact += f->intact;
+    host_stats.fixed += f->fixed != 0;
+    host_stats.by_place[place] += f->intact;
+    if (f->intact && f->kind != FRAME_OTHER) {
         host_stats.offset_sum += (uint32_t)(r.offset_hz / 16);
         host_stats.offsets++;
     }
     static unsigned fillers;
     if (!host_stats.frames) fillers = 0;
-    const bool common = frame.kind == FRAME_FILLER && frame.intact;
+    const bool common = f->kind == FRAME_FILLER && f->intact;
     if (host_stats.frames < HOST_FRAMES && !(common && fillers >= 8u)) {
         fillers += common;
         host_frames[host_stats.frames++] = (heard_t){
             .slot = slot, .late = (int16_t)(r.start - skip - SYNC_DELAY - (int)AROUND_US * 16),
-            .offset = (int16_t)(r.offset_hz / 16), .level = (uint16_t)r.level, .state = (uint8_t)link.state,
-            .frame = frame};
+            .offset = (int16_t)(r.offset_hz / 16), .level = (uint16_t)r.level, .state = (uint8_t)links.at[place].state,
+            .frame = *f};
     }
-    return &frame;
+    return f;
+}
+
+/* Listens to all controllers of the slot that begins at cycle t. places: a bit for each. channels: of controllers 1 and 2, and of 3
+ * and 4. Between two of them there is time to read a packet or to change the channel, not for both. So a packet is put
+ * aside where that is needed, into the room of the packets that have been sent already, and read during the next capture. */
+static void IRAM_ATTR listen(uint32_t slot, uint32_t t, unsigned places, const unsigned *channels, const frame_t **heard)
+{
+    int tuned = -1, aside = -1;
+    for (unsigned k = 0; k < PLACES; k++) {
+        if (!(places >> k & 1u)) continue;
+        const unsigned channel = channels[k / 2u];
+        if (tuned != (int)channel) {
+            /* The tuner sits 1 MHz beside the carrier, away from its own offset. */
+            tune(CHANNEL_MHZ(channel) - (channel ? 1 : -1));
+            tuned = (int)channel;
+        }
+        radio_gain(job.gain);
+        const uint32_t begin = t + US(place_us[k] - AROUND_US);
+        const int32_t left = (int32_t)(begin - now());
+        if (left < host_stats.margin[2]) host_stats.margin[2] = left;
+        const bool late = left < 0;
+        if (!late) {
+            wait_until(begin);
+            radio_capture_start(LISTEN_WORDS);
+        } else host_stats.unheard++;
+        if (aside >= 0) heard[aside] = decode(slot, (unsigned)aside, channels[aside / 2], RADIO_WORDS);
+        aside = -1;
+        if (late) continue;
+        if (!radio_capture_wait()) {
+            host_stats.capture_failed = true;
+            continue;
+        }
+        if (places >> (k + 1u) && k) {         /* somebody follows, and it is not the same channel with time enough */
+            const uint32_t *from = RADIO_CAPTURE;
+            uint32_t *to = RADIO_WORDS;
+            for (unsigned n = 0; n < LISTEN_WORDS / 8u; n++, from += 8, to += 8) {
+                to[0] = from[0]; to[1] = from[1]; to[2] = from[2]; to[3] = from[3];
+                to[4] = from[4]; to[5] = from[5]; to[6] = from[6]; to[7] = from[7];
+            }
+            aside = (int)k;
+        } else heard[k] = decode(slot, k, channel, RADIO_CAPTURE);
+    }
 }
 
 /* The first calls take 100 us longer, until their code is in the cache. */
@@ -203,55 +231,74 @@ static void play_console(void)
 {
     memset(&console, 0, sizeof console);
     console.word = job.word;
-    if (job.live) link_live(&link, &console, (const uint8_t (*)[8])job.paired, job.pairs);
-    else link_start(&link, &console, job.open, job.named ? job.mine : NULL);
-    prepare();
+    if (job.live) links_live(&links, &console, (const uint8_t (*)[8])job.paired, job.pairs);
+    else links_start(&links, &console, job.open, job.named ? job.mine : NULL);
     warm_up();
+    prepare(true);
+    prepare(false);
     uint32_t t = now() + US(10000);
-    for (uint32_t slot = 0; (!job.slots || slot < job.slots) && !stop && link.end == END_NONE; slot++, t += SLOT) {
+    for (uint32_t slot = 0; (!job.slots || slot < job.slots) && !stop && links.at[0].end == END_NONE; slot++, t += SLOT) {
         const uint32_t next = console_step(console.word);
+        const unsigned channels[2] = {console_channel(next, false), console_channel(console_step(next), false)};
         tune(CHANNEL_MHZ(console_channel(console.word, false)));
         send(0, words_a, BURST_A, t);
+        prepare(true);
+        if (share) lend(t + START_B);
         tune(CHANNEL_MHZ(console_channel(console.word, true)));
         send(1, words_b, BURST_B, t + START_B);
-        const uint8_t state = (uint8_t)link.state;
-        const frame_t *const f = listen(slot, console_channel(next, false), t + START_C);
-        if (slot < HOST_SLOTS) host_slots[slot] = (uint8_t)(state | (f ? 16u : 0u) | (f && f->intact ? 32u : 0u));
-        link_slot(&link, &console, f);
+        const uint32_t t0 = now();
+        radio_rx_on();
+        longest(&host_stats.rx_on, t0);
+        const unsigned places = links_listen(&links);
+        const frame_t *heard[PLACES] = {NULL};
+        uint8_t states[PLACES];
+        for (unsigned k = 0; k < PLACES; k++) states[k] = (uint8_t)links.at[k].state;
+        listen(slot, t, places, channels, heard);
+        if (slot < HOST_SLOTS) host_slots[slot] = (uint8_t)(states[0] | (heard[0] ? 16u : 0u) | (heard[0] && heard[0]->intact ? 32u : 0u));
+        links_slot(&links, &console, heard);
         if (job.live) {
-            if (f && f->intact && f->kind == FRAME_REPORT) publish(slot, EVENT_REPORT, f->body, 12);
-            if (f && f->intact && f->kind != FRAME_OTHER && f->raw[9] >> 4 != 15u) publish(slot, EVENT_ITEM, f->raw + 9, 2);
             if (pair) {
                 pair = false;
-                link_pair(&link, &console);
+                links_pair(&links, &console);
             }
-            if (off) {
-                off = false;
-                link_off(&link);
+            unsigned most = LINK_CLOSED, busiest = LINK_CLOSED;
+            for (unsigned k = 0; k < PLACES; k++) {
+                link_t *const l = &links.at[k];
+                const frame_t *const f = heard[k];
+                if (f && f->intact && f->kind == FRAME_REPORT) publish(slot, k, EVENT_REPORT, f->body, 12);
+                if (f && f->intact && f->kind != FRAME_OTHER && f->raw[9] >> 4 != 15u) publish(slot, k, EVENT_ITEM, f->raw + 9, 2);
+                if (off[k]) {
+                    off[k] = false;
+                    link_off(l);
+                }
+                const uint32_t m = motors[k];
+                if (m >> 16) {
+                    motors[k] = 0;
+                    link_motors(l, (uint8_t)(m >> 8), (uint8_t)m);
+                }
+                if (states[k] != l->state) {
+                    uint8_t body[9];
+                    memcpy(body, l->mine, 8);
+                    body[8] = states[k] == LINK_CONNECTED ? (uint8_t)l->left : 0;
+                    publish(slot, k, EVENT_LINK, body, sizeof body);
+                }
+                if (l->state > most) most = l->state;
+                if (l->state != LINK_CONNECTED && l->state > busiest) busiest = l->state;
             }
-            const uint32_t m = motors;
-            if (m >> 16) {
-                motors = 0;
-                link_motors(&link, (uint8_t)(m >> 8), (uint8_t)m);
-            }
-            if (state != link.state) {
-                uint8_t body[9];
-                memcpy(body, link.mine, 8);
-                body[8] = state == LINK_CONNECTED ? (uint8_t)link.left : 0;
-                publish(slot, EVENT_LINK, body, sizeof body);
-            }
-            host_stats.state = link.state;
+            host_stats.state = (link_state_t)most;
+            host_stats.pairing = busiest != LINK_CLOSED;
         }
         console.word = next;
         console.slot++;
-        prepare();
-        if (share) lend(t + SLOT);
+        prepare(false);
+        const int32_t rest = (int32_t)(t + SLOT - US(job.lead_us) - now());
+        if (rest < host_stats.margin[3]) host_stats.margin[3] = rest;
         host_stats.slots++;
         host_beat++;
     }
-    host_stats.state = link.state;
-    host_stats.end = link.end;
-    host_stats.joins = link.joins;
+    if (!job.live) host_stats.state = links.at[0].state;
+    host_stats.end = links.at[0].end;
+    for (unsigned k = 0; k < PLACES; k++) host_stats.joins += links.at[k].joins;
 }
 
 /* Ordinary A packets of an idle console, all on one channel. */
@@ -259,13 +306,13 @@ static void one_channel(void)
 {
     memset(&console, 0, sizeof console);
     console.word = job.word;
-    link_start(&link, &console, false, NULL);
+    links_start(&links, &console, false, NULL);
     warm_up();
     tune(job.mhz);
     uint32_t t = now() + US(10000);
     for (uint32_t slot = 0; slot < job.slots && !stop; slot++, t += SLOT) {
         console.slot = slot;
-        prepare();
+        prepare(false);
         send(0, words_a, BURST_A, t);
         console.word = console_step(console.word);
         host_stats.slots++;
@@ -310,10 +357,11 @@ void host_stop(void) { stop = true; }
 void host_run(const job_t *j)
 {
     job = *j;
-    written = taken = motors = 0;
-    pair = off = false;
+    written = taken = 0;
+    pair = false;
+    for (unsigned k = 0; k < PLACES; k++) motors[k] = off[k] = 0;
     memset(&host_stats, 0, sizeof host_stats);
-    for (int k = 0; k < 3; k++) host_stats.margin[k] = INT32_MAX;
+    for (int k = 0; k < 4; k++) host_stats.margin[k] = INT32_MAX;
     stop = false;
     busy = true;
     xTaskNotifyGive(handle);

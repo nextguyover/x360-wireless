@@ -7,7 +7,7 @@
 
 ## Set up
 
-Gamepad Bridge presents the wireless controller to games as a wired Xbox 360 controller, with vibration. It requires Windows 10 or 11.
+Gamepad Bridge presents up to four wireless controllers to games as wired Xbox 360 controllers, with vibration. It requires Windows 10 or 11.
 
 1. Install [Python](https://www.python.org/downloads/) 3.10 or later, and then, in this folder:
    ```
@@ -35,18 +35,18 @@ This replaces the controller's pairing with its Xbox. To use it there again, pai
 After that, the controller connects to whichever of the two is on and answers first.
 
 > [!NOTE]
-> Tested with one controller so far. Please report your results.
+> Tested with one real controller so far, and with four simulated ones. Please report your results.
 
 | Button | Effect |
 |---|---|
 | Add controller | See above |
 | Pair | Opens pairing for 20 s, see above |
-| Vibrate | Both motors for half a second |
-| Controller off | Switches the controller off |
+| Vibrate | Both motors for half a second, on every controller |
+| Controller off | Switches all controllers off |
 | Clear paired | The ESP32 forgets all controllers |
 | Stop | Radio off |
 
-The ESP32 remembers eight controllers. One can be connected at a time.
+The ESP32 remembers eight controllers. Four can be connected at a time. To pair another one while some are connected, click **Pair** again.
 
 ## Viewer
 

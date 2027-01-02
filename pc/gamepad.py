@@ -19,23 +19,23 @@ RUMBLE_LIMIT=30. # Windows can leave the vibration of a killed game on, and hide
 class Asks:
     """Lines for the ESP32, in place of a queue. Of the vibration only the latest levels count, and only if they changed."""
     def __init__(self):
-        self.lock=threading.Lock();self.lines=deque();self.want=self.sent=(0,0)
+        self.lock=threading.Lock();self.lines=deque();self.want=[(0,0)]*link.PLACES;self.sent=list(self.want)
     def put(self,line):
         with self.lock:self.lines.append(line)
-    def motors(self,left,right):
-        with self.lock:self.want=(left,right)
+    def motors(self,left,right,number=0):
+        with self.lock:self.want[number]=(left,right)
     def empty(self):
         with self.lock:return not self.lines and self.want==self.sent
     def get(self):
         with self.lock:
             if self.lines and self.want==self.sent:return self.lines.popleft()
-            self.sent=self.want
-            return 'V %d %d'%self.sent
+            n=next(k for k in range(link.PLACES) if self.want[k]!=self.sent[k]);self.sent[n]=self.want[n]
+            return 'V%s %d %d'%(n+1 if n else '',*self.sent[n])
 
 class Slot:
     """One wireless controller and its virtual one, which is plugged in only while the wireless one is connected."""
-    def __init__(self,asks,make):
-        self.asks,self.make=asks,make
+    def __init__(self,asks,make,number=0):
+        self.asks,self.make,self.number=asks,make,number;self.state=0;self.battery=None
         self.pad=self.token=None;self.lock=threading.Lock();self.moved=0;self.tried=-100;self.last=NEUTRAL;self.error=''
     def connect(self):
         if self.pad:return
@@ -45,7 +45,7 @@ class Slot:
     def rumble(self,token,large,small):
         with self.lock:
             if token is not self.token:return # From a virtual controller that is gone.
-            self.moved=time.monotonic();self.asks.motors(large,small) # The left motor is the large one.
+            self.moved=time.monotonic();self.asks.motors(large,small,self.number) # The left motor is the large one.
     def update(self,report):
         self.last=report
         if not self.pad and time.monotonic()-self.tried>1:self.connect()
@@ -54,22 +54,24 @@ class Slot:
         except Exception as exc:self.release();self.error=str(exc)
     def release(self):
         """Everything up, motors off, unplugged."""
-        with self.lock:self.token=None;self.asks.motors(0,0)
+        with self.lock:self.token=None;self.asks.motors(0,0,self.number)
         pad,self.pad,self.last=self.pad,None,NEUTRAL
         if pad:pad.close()
     def tick(self,now):
         with self.lock:
-            if self.asks.want!=(0,0) and now-self.moved>RUMBLE_LIMIT:self.asks.motors(0,0)
+            if self.asks.want[self.number]!=(0,0) and now-self.moved>RUMBLE_LIMIT:self.asks.motors(0,0,self.number)
 
 class Bridge:
-    """One run of the ESP32: its events go to the virtual controller, the game's vibration goes back."""
+    """One run of the ESP32: its events go to the virtual controllers, the games' vibration goes back."""
     def __init__(self,port,log=None,make=virtual_pad.Pad,monitor=None):
-        self.asks=Asks();self.slots=[Slot(self.asks,make)] # Up to four later. An event may then carry its number as 'pad'.
+        self.asks=Asks();self.slots=[Slot(self.asks,make,k) for k in range(link.PLACES)] # Events carry the number as 'pad'.
         self.events=queue.Queue();self.stop=threading.Event();self.done=threading.Event()
-        self.state=None;self.message='Starting the radio on '+port;self.error='';self.battery=None;self.counts=deque(maxlen=26);self.heard=time.monotonic()
+        self.state=None;self.message='Starting the radio on '+port;self.error='';self.counts=deque(maxlen=26);self.heard=time.monotonic()
         self.reader=threading.Thread(target=monitor or link.monitor,args=(port,log,self.events,self.stop,self.asks),daemon=True)
         self.worker=threading.Thread(target=self._work,daemon=True)
         self.reader.start();self.worker.start()
+    @property
+    def connected(self):return [s for s in self.slots if s.state==5]
     @property
     def ended(self):return self.state==-1 or bool(self.error)
     def _work(self):
@@ -78,9 +80,9 @@ class Bridge:
             except queue.Empty:e=None
             now=time.monotonic()
             if e:self._handle(e,now)
-            if self.state==5 and now-self.heard>SILENCE:
-                for s in self.slots:
-                    s.asks.motors(0,0)
+            if now-self.heard>SILENCE:
+                for s in self.connected:
+                    s.asks.motors(0,0,s.number)
                     if s.last!=NEUTRAL:s.update(NEUTRAL)
             for s in self.slots:s.tick(now)
         for s in self.slots:s.release()
@@ -88,22 +90,27 @@ class Bridge:
         kind=e['kind'];slot=self.slots[e.get('pad',0)]
         if kind in('packet','counts','item','link'):self.heard=now
         if kind=='packet':
-            if e['report'] and self.state==5:slot.update(encode(e['report']))
+            if e['report'] and slot.state==5:slot.update(encode(e['report']))
         elif kind=='link':
-            self.state=e['state']
-            if self.state==5:slot.connect()
-            else:slot.release();self.battery=None;self.counts.clear()
+            if e['state']<0: # The run has ended.
+                self.state=-1
+                for s in self.slots:s.state=0;s.release()
+                return
+            before=len(self.connected);slot.state=e['state'];self.state=max(s.state for s in self.slots)
+            if slot.state==5:slot.connect()
+            else:slot.release();slot.battery=None
+            if len(self.connected)!=before:self.counts.clear()
         elif kind=='counts':self.counts.append(e)
         elif kind=='item':
-            if e['number']==1:self.battery=link.battery_percent(e['value'])
+            if e['number']==1:slot.battery=link.battery_percent(e['value'])
         elif kind=='status':self.message=e['message']
-        elif kind=='fatal':self.error=e['message'];self.state=-1;slot.release()
+        elif kind=='fatal':self.error=e['message'];self.state=-1;[s.release() for s in self.slots]
     def received(self):
-        """Share of the controller's packets that arrived in the last seconds, in percent."""
+        """Share of the controllers' packets that arrived in the last seconds, in percent."""
         c=list(self.counts)
-        return 100*(c[-1]['intact']-c[0]['intact'])/max(1,c[-1]['slots']-c[0]['slots']) if len(c)>1 else None
+        return 100*(c[-1]['intact']-c[0]['intact'])/max(1,c[-1]['expected']-c[0]['expected']) if len(c)>1 else None
     def close(self):
-        """Releases the virtual controller first, then stops the motors, then the radio."""
+        """Releases the virtual controllers first, then stops the motors, then the radio."""
         self.done.set();self.worker.join(3)
         end=time.monotonic()+.4
         while not self.ended and not self.asks.empty() and time.monotonic()<end:time.sleep(.01)
@@ -167,7 +174,9 @@ class App:
         if self.bridge:self.bridge.asks.put(line)
     def vibrate(self):
         if self.bridge:
-            asks=self.bridge.asks;asks.motors(160,160);self.bridge.slots[0].moved=time.monotonic();self.root.after(500,lambda:asks.motors(0,0))
+            asks,on=self.bridge.asks,self.bridge.connected
+            for s in on:s.moved=time.monotonic();asks.motors(160,160,s.number)
+            self.root.after(500,lambda:[asks.motors(0,0,s.number) for s in on])
     def close(self):
         self.closing=True
         if self.adding:self.adding.set() # It ends within one run of 3 s, and so does the program.
@@ -186,15 +195,16 @@ class App:
             self.halt();b=None
             if gone:self.lost=self.current;self.problem='The ESP32 was unplugged. Waiting for it'
         if self.lost and self.lost in self.present():self.start() # Plugged in again.
-        slot=b.slots[0] if b else None;on=bool(b and b.state==5)
-        self.title.config(text='Controller connected' if on else 'No controller',fg=MINT if on else INK)
-        self.status.config(text=(slot.error or (self.note[0] if not on and b.state==0 and time.monotonic()<self.note[1] else '')+b.message) if b else 'Switch the controller on with Guide, near the ESP32' if self.adding else 'Looking for the ESP32' if self.busy else self.problem or 'Stopped',fg=GOLD if not on or slot.error else DIM)
-        keys,sticks=words(slot.last if on else NEUTRAL)
+        on=b.connected if b else [];error=next((s.error for s in b.slots if s.error),'') if b else ''
+        self.title.config(text='No controller' if not on else 'Controller connected' if len(on)==1 else f'{len(on)} controllers connected',fg=MINT if on else INK)
+        self.status.config(text=(error or (self.note[0] if not on and b.state==0 and time.monotonic()<self.note[1] else '')+b.message) if b else 'Switch the controller on with Guide, near the ESP32' if self.adding else 'Looking for the ESP32' if self.busy else self.problem or 'Stopped',fg=GOLD if not on or error else DIM)
+        keys,sticks=words(on[0].last if on else NEUTRAL)
+        if len(on)>1:keys,sticks='\n'.join(f'{s.number+1}   {words(s.last)[0]}' for s in on),'' # A line for each.
         self.keys.config(text=keys if on else '');self.sticks.config(text=sticks if on else '')
         rate=b.received() if on else None
         self.radio.config(text=(f'{self.current}   /   TRANSMITTING' if b and b.state is not None and b.state>=0 else 'TRANSMITTING' if self.adding else 'Radio off')+(f'   /   {rate:.0f}% received' if rate is not None else '')
-                          +(f'   /   Battery {b.battery}%' if on and b.battery is not None else ''))
-        for name,use in(('Pair',b and not on),('Vibrate',on),('Controller off',on),('Clear paired',not self.busy),('Add controller',not self.busy and not on),('Stop',not self.busy or self.adding)):self.buttons[name].config(state='normal' if use else 'disabled')
+                          +('   /   Battery '+', '.join(f'{s.battery}%' for s in on if s.battery is not None) if any(s.battery is not None for s in on) else ''))
+        for name,use in(('Pair',b and len(on)<link.PLACES),('Vibrate',on),('Controller off',on),('Clear paired',not self.busy),('Add controller',not self.busy and not on),('Stop',not self.busy or self.adding)):self.buttons[name].config(state='normal' if use else 'disabled')
         self.buttons['Stop'].config(text='Stop' if b or self.adding else 'Start')
         self.root.after(50,self.tick)
 

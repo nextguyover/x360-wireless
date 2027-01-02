@@ -30,13 +30,13 @@ See [Reverse Engineering](docs/reverse-engineering.md) for a full technical brea
 | Vibration, player light, switching off, battery level | ✅ | 
 | Pairing with the Sync button | ✅ | |
 | Avoiding channels with interference | ❌ | See [Channel hopping](#channel-hopping) |
-| Several controllers at once | ❌ | Documented, see [One slot](#one-slot). Not in the firmware yet |
+| Several controllers at once | ⚠️ | Up to four. So far tested with a second ESP32 that plays four controllers, not with real ones. Their times and messages are from a real console, see [One slot](#one-slot) |
 | Chatpad and headset | ❌ | |
 
 
 ✅ works  ·  ⚠️ works with limits  ·  ❌ not supported
 
-Everything here was reverse engineered with one console and one controller, and later compared with a second console and four controllers. The firmware still supports one controller. Reports from other hardware are very welcome.
+Everything here was reverse engineered with one console and one controller, and later compared with a second console and four controllers. Reports from other hardware are very welcome.
 
 ## Quick start
 

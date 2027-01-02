@@ -29,7 +29,7 @@ uint32_t IRAM_ATTR console_step(uint32_t word)
     return word;
 }
 
-static uint8_t *put(uint8_t *out, uint32_t value, unsigned n)
+static inline uint8_t *put(uint8_t *out, uint32_t value, unsigned n)
 {
     while (n--) *out++ = value >> n & 1u;
     return out;
@@ -62,26 +62,33 @@ static uint8_t gf_poly_to_byte(uint8_t c)
     return y;
 }
 
-static void console_ending(const uint8_t *bits, uint8_t *out)
+/* Times t of the generator, and m times the start: six bytes each, the first one lowest. */
+static uint64_t gf_step[256], gf_start[256];
+
+static void gf_tables(void)
 {
-    uint8_t acc[6] = {0, 0, 0, 0, 0, 0};
-    uint8_t c[6];
-    for (unsigned k = 0; k < 6u; k++) c[k] = gf_c0[k];
-    for (unsigned j = 0; j < 53u; j++) {
-        uint8_t m = 0;
-        for (unsigned p = 0; p < 8u; p++)
-            m |= (bits[7u + 8u * j + p] & 1u) << p;
-        if (m) for (unsigned k = 0; k < 6u; k++) acc[k] ^= gf_mul(m, c[k]);
-        if (j + 1u < 53u) {
-            const uint8_t t = c[5];
-            uint8_t n[6];
-            n[0] = gf_mul(gf_g[0], t);
-            for (unsigned k = 1; k < 6u; k++) n[k] = c[k - 1u] ^ gf_mul(gf_g[k], t);
-            for (unsigned k = 0; k < 6u; k++) c[k] = n[k];
+    for (unsigned v = 0; v < 256u; v++) {
+        uint64_t step = 0, start = 0;
+        for (unsigned k = 0; k < 6u; k++) {
+            step |= (uint64_t)gf_mul(gf_g[k], (uint8_t)v) << 8u * k;
+            start |= (uint64_t)gf_mul(gf_c0[k], (uint8_t)v) << 8u * k;
         }
+        gf_step[v] = step;
+        gf_start[v] = start;
+    }
+}
+
+static void IRAM_ATTR console_ending(const uint8_t *bits, uint8_t *out)
+{
+    if (!gf_step[1]) gf_tables();
+    uint64_t acc = 0;
+    for (unsigned j = 53u; j--;) {             /* the last byte has the highest power */
+        const uint8_t *const b = bits + 7u + 8u * j;
+        const unsigned m = b[0] | b[1] << 1 | b[2] << 2 | b[3] << 3 | b[4] << 4 | b[5] << 5 | b[6] << 6 | b[7] << 7;
+        acc = (acc << 8 & 0xffffffffffffull) ^ gf_step[acc >> 40 & 255u] ^ gf_start[m];
     }
     for (unsigned lane = 0; lane < 6u; lane++) {
-        const uint8_t raw = gf_poly_to_byte(acc[lane] ^ gf_k[lane]);
+        const uint8_t raw = gf_poly_to_byte((uint8_t)(acc >> 8u * lane) ^ gf_k[lane]);
         out = put(out, raw, 8);
     }
 }
@@ -95,17 +102,21 @@ unsigned IRAM_ATTR console_packet(const console_t *c, bool second, uint8_t *bits
     out = put(out, cycle[c->slot % 3u], 2);
     out = put(out, second, 1);
     out = put(out, c->pairing, 1);
-    out = put(out, 0x0c, 5);
-    out = put(out, c->linked, 1);
+    out = put(out, 3, 3);
+    out = put(out, c->free, 3);
     out = put(out, 127, 7);                    /* no substitute channels in the next slots */
     out = put(out, c->word, 19);
     unsigned cover = COVER_SIZE - 8u;
-    for (unsigned k = 0; k < 4u * 8u * SECTION_BYTES; k++) {
-        const unsigned byte = k / 8u;
-        const uint8_t v = byte < SECTION_BYTES ? c->section[byte]
-                          : byte % SECTION_BYTES < 2u ? empty[byte % SECTION_BYTES] : 0;
-        *out++ = (v >> (7u - k % 8u) & 1u) ^ (uint8_t)(COVER >> (63u - cover) & 1u);
-        if (++cover == COVER_SIZE) cover = 0;
+    for (unsigned k = 0; k < 4u * SECTION_BYTES; k++) {
+        const unsigned byte = k % SECTION_BYTES;
+        const uint8_t *const from = c->sections[k / SECTION_BYTES];
+        unsigned v = !from[0] && !from[1] ? (byte < 2u ? empty[byte] : 0u) : from[byte];
+        /* Eight symbols of the sequence, which begins again after the 62nd. */
+        v ^= (unsigned)((cover <= 56u ? COVER >> (56u - cover) : COVER << (cover - 56u) | COVER >> (118u - cover)) & 255u);
+        cover = cover + 8u >= COVER_SIZE ? cover + 8u - COVER_SIZE : cover + 8u;
+        out[0] = v >> 7 & 1u; out[1] = v >> 6 & 1u; out[2] = v >> 5 & 1u; out[3] = v >> 4 & 1u;
+        out[4] = v >> 3 & 1u; out[5] = v >> 2 & 1u; out[6] = v >> 1 & 1u; out[7] = v & 1u;
+        out += 8;
     }
     console_ending(bits, out);
     out += 48u;

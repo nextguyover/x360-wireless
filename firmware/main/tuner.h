@@ -6,7 +6,7 @@
 #pragma once
 #include <stdbool.h>
 
-#define TUNER_LIMIT   60                       /* 25 millionths, more than two ordinary crystals differ */
+#define TUNER_LIMIT   120                      /* 49 millionths: one cheap board needed about -87 */
 #define TUNER_PACKETS 250u                     /* one measurement */
 
 typedef struct {
