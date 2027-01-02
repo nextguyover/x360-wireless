@@ -85,6 +85,16 @@ def test_bits():
             assert x.read_console(p)['sections'][0]==s and x.read_console(p)['word']==word
             assert console(lib,c,second)==p and burst(lib,c,second)=='2'*23+p+'2'*7,slot
     print('Console packets equal the reference in 3000 slots')
+    assert x.taps(bytes.fromhex('0DD343'))==x.TAPS
+    for free in range(5):                                            # Another console, made up, and the number of the free place.
+        other=f'{random.getrandbits(27):027b}';feedback=x.taps(bytes.fromhex('09660D'));p=x.console_packet(word,free,free=free,console=other);r=x.read_console(p)
+        assert r['console']==other and r['free']==free and r['word']==word and step(word,feedback)!=0
+        assert x.controller_packet(x.FILLER,console=other)[48:60]==other[-12:] and x.read_controller(x.controller_packet(x.FILLER,console=other))
+    seen=set();w=1
+    while w not in seen:                                             # The whole period, one symbol at a time.
+        seen.add(w);w=(sum(w>>(19-t)&1 for t in feedback)&1)<<18|w>>1
+    assert len(seen)==2**19-1
+    print('Packets of other consoles are read, and their feedback has the full period')
 
 def test_signal(count=60):
     """The transmitted samples, read by a simple receiver that shares nothing with the firmware."""

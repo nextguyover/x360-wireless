@@ -13,23 +13,29 @@ import struct
 
 SYMBOL_RATE=4e6/3
 SLOT_US,B_US,C_US=8000,2736,3561 # Start of B and of the controller's packet, from the start of A.
+CONTROLLERS=((3561,1),(4483,1),(5405,2),(6328,2)) # For controllers 1 to 4: start of their packet, and how many slots later A is on its channel.
 
 def mhz(channel):return 2402+2*channel
 
 # ---------- channel hopping ----------
 
-TAPS=(1,3,4,5,7,10,11,13,18,19)
+TAPS=(1,3,4,5,7,10,11,13,18,19) # Of the first test console. A second one had others, see taps().
+
+def taps(offer):
+    """The feedback from the three bytes of a pairing offer, 0D D3 43 for example. The highest bit that is set is the polynomial's x^19."""
+    mask=int.from_bytes(offer,'big')&0x7FFFF
+    return tuple(t for t in range(1,20) if mask>>(19-t)&1)
 
 def channels(word):
     """Channels of packets A and B for the 19-bit hop register."""
     a=(word&127)%41
     return a,(a+20)%41
 
-def step(word):
+def step(word,taps=TAPS):
     """The register one slot later. The oldest bit is the lowest."""
     before=channels(word)[0]
     while True:
-        new=sum(word>>(19-t)&1 for t in TAPS)&1
+        new=sum(word>>(19-t)&1 for t in taps)&1
         word=new<<18|word>>1
         if word&127<123 and channels(word)[0]!=before:return word
 
@@ -86,7 +92,9 @@ def octets(bits):return bytes(int(bits[k:k+8],2) for k in range(0,len(bits),8))
 
 # ---------- console packets ----------
 
-CONSOLE_OPENING='01'*16+'1101001100010100110110111110001100111000011'
+CONSOLE_SYNC='1101001100010100' # Symbols 32 to 47, the same from both consoles.
+CONSOLE_ID='110110111110001100111000011' # Symbols 48 to 74, of the first test console. A second one had another.
+CONSOLE_OPENING='01'*16+CONSOLE_SYNC+CONSOLE_ID
 EMPTY=bytes.fromhex('7FC0')
 WELCOME,PAIRING_ANSWER=0x6F,0x2F
 
@@ -94,10 +102,11 @@ def message(*parts):
     """A section of ten bytes, filled up with zeros."""
     return b''.join(bytes([p]) if isinstance(p,int) else p for p in parts).ljust(10,b'\0')
 
-def console_packet(word,slot,second=False,pairing=False,linked=False,sections=(),ordinary=127):
-    """Packet A (511 symbols) or B (479). ordinary: a bit for each of the slots 2 to 8 ahead, 0 for a substitute channel."""
+def console_packet(word,slot,second=False,pairing=False,free=0,sections=(),ordinary=127,console=CONSOLE_ID):
+    """Packet A (511 symbols) or B (479). free: the first free place for a controller, 0 to 3, or 4 for none.
+    ordinary: a bit for each of the slots 2 to 8 ahead, 0 for a substitute channel."""
     sections=[message(s) for s in sections]+[message(EMPTY)]*(4-len(sections))
-    p=CONSOLE_OPENING+('10','01','00')[slot%3]+str(int(second))+str(int(pairing))+'01100'+str(int(linked))
+    p='01'*16+CONSOLE_SYNC+console+('10','01','00')[slot%3]+str(int(second))+str(int(pairing))+f'011{int(free):03b}'
     p+=f'{ordinary:07b}{word:019b}'+cover(spell(b''.join(sections)),54)
     return p+parity(p,CONSOLE)+('' if second else spell(b'\xC3'*4))
 
@@ -105,20 +114,21 @@ def read_console(bits):
     """The parts of a console packet, or None if its parity does not fit."""
     if not intact(bits,CONSOLE):return None
     body=octets(cover(bits[111:431],54))
-    return dict(second=bits[77]=='1',pairing=bits[78]=='1',linked=bits[84]=='1',ordinary=int(bits[85:92],2),word=int(bits[92:111],2),
+    return dict(console=bits[48:75],second=bits[77]=='1',pairing=bits[78]=='1',free=int(bits[82:85],2),ordinary=int(bits[85:92],2),word=int(bits[92:111],2),
                 sections=[body[k:k+10] for k in range(0,40,10)])
 
 # ---------- controller packets ----------
 
-CONTROLLER_OPENING='01'*16+'0001011001110101100111000011'
+CONTROLLER_SYNC='0001011001110101' # Symbols 32 to 47. Symbols 48 to 59 repeat the last twelve of the console's identifier.
+CONTROLLER_OPENING='01'*16+CONTROLLER_SYNC+CONSOLE_ID[-12:]
 REPORT,FILLER=(1,0x28),(0,0x3B) # Symbols 60-63 and 88-95.
 PAIR_REQUEST,PAIR_SECOND,JOIN,JOIN_SECOND,GOODBYE=(6,0x90),(6,0xE5),(15,0x91),(15,0xF7),(15,0xD5)
 BUTTONS=('RS','LS','Back','Start','Right','Left','Down','Up','Y','X','B','A',None,'Guide','RB','LB') # Symbols 96 to 111.
 
-def controller_packet(kind,body=b'',item=(15,0)):
+def controller_packet(kind,body=b'',item=(15,0),console=CONSOLE_ID):
     """The 328 symbols that carry something. body: the report or the identifier, up to 20 bytes."""
     opening,type_=kind
-    p=CONTROLLER_OPENING+f'{opening:04b}'+'0'*8+f'{item[0]:04b}{item[1]:012b}'+f'{type_:08b}'
+    p='01'*16+CONTROLLER_SYNC+console[-12:]+f'{opening:04b}'+'0'*8+f'{item[0]:04b}{item[1]:012b}'+f'{type_:08b}'
     p+=cover(spell(body.ljust(23,b'\0')),0) # The three bytes after the body are zero as well.
     return p+parity(p,CONTROLLER)
 
