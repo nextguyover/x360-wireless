@@ -195,9 +195,11 @@ def monitor(port,log,events,stop,asks):
                 line=part.decode('ascii','replace').strip();part=b'';p=line.split()
                 kind,pad=(line[0],number(p[0])) if p and p[0][:1] in 'LRIC' and p[0][1:] in('','2','3','4') else (p[0] if p else '',0)
                 if kind=='L':note(line=' '.join(p[:3]+['-']+p[4:])) # Without the controller's identifier.
+                elif kind=='C' and p[3][:2]=='00':pass # Keys, perhaps of a password.
                 elif line[:1]!='F' and (line[:1]!='R' or not out or out.tell()<LOG_LIMIT):note(line=line)
                 if line in('OK','ERR'):break
                 if kind=='R':emit('packet',pad=pad,report=unpack(bytes.fromhex(p[3])))
+                elif kind=='C':emit('chatpad',pad=pad,body=bytes.fromhex(p[3]))
                 elif kind=='I':emit('item',pad=pad,number=int(p[3][0],16),value=int(p[3][1:],16))
                 elif kind=='L':
                     was,state=states[pad],int(p[2]);link(pad,state,(told[pad] or {'2':'The controller left. ','3':'Controller lost. '}.get(p[4] if len(p)>4 else '','Controller gone. ')) if was==5 else 'Pairing closed. ' if was else '')

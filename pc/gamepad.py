@@ -13,11 +13,12 @@ from collections import deque
 from datetime import datetime
 from pathlib import Path
 import link
-if sys.platform=='linux':import virtual_pad_linux as virtual_pad
-else:import virtual_pad
+if sys.platform=='linux':import chatpad_linux as chatpad,virtual_pad_linux as virtual_pad
+else:import virtual_pad;chatpad=None
 from virtual_pad import NEUTRAL,encode
 
 SILENCE=1. # Seconds without a word from the ESP32 until everything is released. It speaks five times a second.
+CHATPAD_SILENCE=4. # Seconds until a chatpad counts as taken off. It speaks once a second.
 RUMBLE_LIMIT=30. # Windows can leave the vibration of a killed game on, and hides it when a game repeats a level. So stop unchanged levels.
 
 class Asks:
@@ -38,8 +39,9 @@ class Asks:
 
 class Slot:
     """One wireless controller and its virtual one, which is plugged in only while the wireless one is connected."""
-    def __init__(self,asks,make,number=0):
+    def __init__(self,asks,make,number=0,keyboard=None):
         self.asks,self.make,self.number=asks,make,number;self.state=0;self.battery=None
+        self.plug=keyboard;self.keyboard=None;self.typed=-100
         self.pad=self.token=None;self.lock=threading.Lock();self.moved=0;self.tried=-100;self.last=NEUTRAL;self.error=''
     def connect(self):
         if self.pad:return
@@ -56,19 +58,31 @@ class Slot:
         if not self.pad:return
         try:self.pad.update(report)
         except Exception as exc:self.release();self.error=str(exc)
+    def type(self,body):
+        """Five bytes from the chatpad. It becomes a keyboard once it has been started."""
+        now=time.monotonic()
+        try:
+            if self.plug and not self.keyboard and now-self.typed>1 and body[:2]!=b'\xf0\3':self.typed=now;self.keyboard=self.plug(self.number);self.error=''
+            if self.keyboard:self.typed=now;self.keyboard.update(body)
+        except Exception as exc:self.unplug();self.error=str(exc)
+    def unplug(self):
+        keyboard,self.keyboard=self.keyboard,None
+        if keyboard:keyboard.close()
     def release(self):
         """Everything up, motors off, unplugged."""
+        self.unplug()
         with self.lock:self.token=None;self.asks.motors(0,0,self.number)
         pad,self.pad,self.last=self.pad,None,NEUTRAL
         if pad:pad.close()
     def tick(self,now):
+        if self.keyboard and now-self.typed>CHATPAD_SILENCE:self.unplug()
         with self.lock:
             if self.asks.want[self.number]!=(0,0) and now-self.moved>RUMBLE_LIMIT:self.asks.motors(0,0,self.number)
 
 class Bridge:
     """One run of the ESP32: its events go to the virtual controllers, the games' vibration goes back."""
-    def __init__(self,port,log=None,make=virtual_pad.Pad,monitor=None):
-        self.asks=Asks();self.slots=[Slot(self.asks,make,k) for k in range(link.PLACES)] # Events carry the number as 'pad'.
+    def __init__(self,port,log=None,make=virtual_pad.Pad,monitor=None,keyboard=chatpad and chatpad.Keyboard):
+        self.asks=Asks();self.slots=[Slot(self.asks,make,k,keyboard) for k in range(link.PLACES)] # Events carry the number as 'pad'.
         self.events=queue.Queue();self.stop=threading.Event();self.done=threading.Event()
         self.state=None;self.message='Starting the radio on '+port;self.error='';self.counts=deque(maxlen=26);self.heard=time.monotonic()
         self.reader=threading.Thread(target=monitor or link.monitor,args=(port,log,self.events,self.stop,self.asks),daemon=True)
@@ -86,15 +100,17 @@ class Bridge:
             if e:self._handle(e,now)
             if now-self.heard>SILENCE:
                 for s in self.connected:
-                    s.asks.motors(0,0,s.number)
+                    s.asks.motors(0,0,s.number);s.unplug()
                     if s.last!=NEUTRAL:s.update(NEUTRAL)
             for s in self.slots:s.tick(now)
         for s in self.slots:s.release()
     def _handle(self,e,now):
         kind=e['kind'];slot=self.slots[e.get('pad',0)]
-        if kind in('packet','counts','item','link'):self.heard=now
+        if kind in('packet','counts','item','link','chatpad'):self.heard=now
         if kind=='packet':
             if e['report'] and slot.state==5:slot.update(encode(e['report']))
+        elif kind=='chatpad':
+            if slot.state==5:slot.type(e['body'])
         elif kind=='link':
             if e['state']<0: # The run has ended.
                 self.state=-1

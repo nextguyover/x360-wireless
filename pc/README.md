@@ -35,7 +35,7 @@ This replaces the controller's pairing with its Xbox. To use it there again, pai
 After that, the controller connects to whichever of the two is on and answers first.
 
 > [!NOTE]
-> The firmware was tested with four real controllers. Gamepad Bridge itself was tested with one real controller and four simulated ones so far. Please report your results.
+> The firmware was tested with four real controllers. Gamepad Bridge was tested with four real ones on Linux, and on Windows with one real controller and four simulated ones so far. Please report your results.
 
 | Button | Effect |
 |---|---|
@@ -64,6 +64,14 @@ Linux needs no driver: `virtual_pad_linux.py` uses the kernel's own `uinput`. Ga
    ```
    Enter opens pairing for 20 s, for new controllers. Ctrl+C or SIGTERM ends it, and switches the radio off.
 
+A chatpad becomes a keyboard, as soon as it has been started:
+
+- It presses the keys of a US keyboard, so choose a US layout for it. Green and Orange give the characters printed on a US chatpad, as far as a US keyboard has them. Accented letters and `£` do nothing.
+- Shift and Orange together are Caps Lock, as printed. People is Escape, which the chatpad does not have.
+- With several controllers, each chatpad is a keyboard of its own.
+
+On a MiSTer it runs too: use `--no-window`, and put the folder `serial` of pyserial next to `gamepad.py`, because there is no `pip`. Tested with four real controllers and the Python 3.9 that is on it.
+
 Without `--port`, it asks every USB serial chip of the usual kinds whether it is the ESP32. If other devices with such a chip are connected, name the port.
 
 ## Viewer
@@ -78,7 +86,7 @@ python viewer.py
 
 ## What is stored
 
-The serial port last used, in `%LOCALAPPDATA%\x360-wireless\`. On Linux in `~/.config/x360-wireless/`. Nothing leaves the PC. `gamepad.py --log FOLDER` writes a log of every run, without the controller's identifier. The ESP32 itself does store the identifiers of its controllers.
+The serial port last used, in `%LOCALAPPDATA%\x360-wireless\`. On Linux in `~/.config/x360-wireless/`. Nothing leaves the PC. `gamepad.py --log FOLDER` writes a log of every run, without the controller's identifier and without what is typed on a chatpad. The ESP32 itself does store the identifiers of its controllers.
 
 ## Tests
 

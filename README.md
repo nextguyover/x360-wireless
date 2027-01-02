@@ -31,7 +31,7 @@ See [Reverse Engineering](docs/reverse-engineering.md) for a full technical brea
 | Pairing with the Sync button | ✅ | |
 | Avoiding channels with interference | ❌ | See [Channel hopping](#channel-hopping) |
 | Several controllers at once | ⚠️ | Up to four, tested with four real ones, see [One slot](#one-slot). 99% of their packets arrived intact, about 90% of those of one with a weak signal |
-| Chatpad | ⚠️ | The firmware starts it and passes its keys on. Tested with one real chatpad. Gamepad Bridge does not use them yet |
+| Chatpad | ⚠️ | The firmware starts it and passes its keys on. Tested with one real chatpad. On Linux, Gamepad Bridge makes a keyboard of it |
 | Headset | ❌ | |
 
 

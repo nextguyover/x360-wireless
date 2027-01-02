@@ -1,13 +1,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 nextguyover
 """Plugs virtual controllers into this Linux PC for a few seconds and reads them back as a game does. Needs access to
-/dev/uinput and /dev/input, no hardware. Measures the delay and checks vibration.
+/dev/uinput and /dev/input, no hardware. Measures the delay, and checks vibration and the chatpad's keyboard.
 """
 import fcntl,os,select,subprocess,sys,time
 from pathlib import Path
 PC=Path(__file__).resolve().parents[1]/'pc'
 sys.path.insert(0,str(PC))
-import virtual_pad_linux as v
+import chatpad_linux as c,virtual_pad_linux as v
 from virtual_pad import NEUTRAL,encode
 ADD=1<<30|v.C.sizeof(v.Effect)<<16|ord('E')<<8|0x80
 def nodes():
@@ -28,9 +28,9 @@ def read(f,seconds=.5):
     got={}
     while select.select([f],[],[],seconds)[0]:
         b=os.read(f,v.EVENT.size*64)
-        for _,_,kind,c,value in v.EVENT.iter_unpack(b):
+        for _,_,kind,code,value in v.EVENT.iter_unpack(b):
             if kind==v.SYN:return got
-            got[kind,c]=value
+            got[kind,code]=value
     return got
 v.Pad.check();assert not nodes()
 heard=[];pad=v.Pad(lambda *m:heard.append((time.perf_counter(),m)));second=v.Pad()
@@ -54,6 +54,22 @@ try:
     play(20);wait(lambda:len(heard)==5);os.close(f);wait(lambda:len(heard)==6);assert heard[-1][1]==(0,0) # A game that closes or dies.
 finally:pad.close();second.close()
 wait(lambda:not nodes(),'still plugged in');assert not v.used
+board=c.Keyboard(1)
+try:
+    wait(lambda:nodes() and all(n[0].exists() for n in nodes().values()),'no keyboard')
+    path,name,product=nodes()['x360-wireless/chatpad1'];assert (name,product)==('Xbox 360 Chatpad','0719')
+    f=os.open(path,os.O_RDONLY|os.O_NONBLOCK);fcntl.ioctl(f,1<<30|4<<16|ord('E')<<8|0x90,1) # Only for us. Otherwise it would type into the window in front.
+    def typed(mod,*keys):
+        board.update(bytes([0,mod,*keys,0,0][:5]));got=[]
+        while select.select([f],[],[],.03)[0]:got+=[(code,value) for _,_,kind,code,value in v.EVENT.iter_unpack(os.read(f,v.EVENT.size*64)) if kind==v.KEY and value<2]
+        return got
+    assert typed(0,0x37)==[(30,1)] and typed(0)==[(30,0)]
+    assert typed(c.GREEN,0x27)==[(42,1),(2,1)] and sorted(typed(0))==[(2,0),(42,0)]
+    for key,code in c.OTHERS.items():assert typed(0,key)==[(code,1)] and typed(0)==[(code,0)]
+    assert typed(c.SHIFT|c.ORANGE)==[(c.CAPSLOCK,1)] and typed(0)==[(c.CAPSLOCK,0)]
+    board.update(bytes.fromhex('f004000101'));assert typed(c.PEOPLE)==[(c.ESC,1)];os.close(f)
+finally:board.close()
+wait(lambda:not nodes(),'the keyboard is still plugged in')
 owner=subprocess.Popen([sys.executable,'-c',f"import sys,time;sys.path.insert(0,{str(PC)!r});from virtual_pad_linux import Pad;p=Pad();time.sleep(60)"])
 wait(nodes,'the other program has none',8);owner.kill();wait(lambda:not nodes(),'stays after a kill')
-print('Virtual controller passed')
+print('Virtual controller and keyboard passed')
